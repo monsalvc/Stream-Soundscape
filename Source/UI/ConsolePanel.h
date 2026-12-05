@@ -23,6 +23,7 @@ public:
 
     std::function<void (float db)> onSendLevel;
     std::function<void (bool on)> onSendOn;
+    std::function<void()> onLockedClick; // touched while editing isn't allowed
 
 private:
     wing::SourceState source;
@@ -48,6 +49,7 @@ public:
 
     std::function<void (float db)> onFader;
     std::function<void (bool mute)> onMute;
+    std::function<void()> onLockedClick;
 
 private:
     wing::MixState mix;
@@ -78,6 +80,8 @@ private:
     void targetChosen();
     void layoutTiles();
     void updateEditable();
+    juce::String lockedReason() const;
+    void showLockedReason();
     juce::String statusText() const;
     bool showsSource (int index) const;
 
@@ -98,6 +102,8 @@ private:
     std::vector<bool> shown;
 
     juce::Rectangle<int> statusArea, hintArea;
+    juce::Label lockedNote;
+    juce::uint32 lockedNoteUntil = 0;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (ConsolePanel)
 };

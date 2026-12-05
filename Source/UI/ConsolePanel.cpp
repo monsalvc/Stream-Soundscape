@@ -208,7 +208,11 @@ void SourceTile::setEditable (bool shouldEdit)
 void SourceTile::mouseDown (const juce::MouseEvent& e)
 {
     if (! editable)
+    {
+        if (onLockedClick && (faderArea.contains (e.getPosition()) || onArea.contains (e.getPosition())))
+            onLockedClick();
         return;
+    }
     if (onArea.contains (e.getPosition()))
     {
         if (onSendOn)
@@ -301,7 +305,11 @@ void MixTile::setEditable (bool shouldEdit)
 void MixTile::mouseDown (const juce::MouseEvent& e)
 {
     if (! editable)
+    {
+        if (onLockedClick && (faderArea.contains (e.getPosition()) || muteArea.contains (e.getPosition())))
+            onLockedClick();
         return;
+    }
     if (muteArea.contains (e.getPosition()))
     {
         if (onMute)
@@ -362,12 +370,20 @@ ConsolePanel::ConsolePanel (wing::WingClient& c, juce::PropertiesFile& s) : clie
 
     mixTile.onFader = [this] (float db) { client.setTargetFader (db); };
     mixTile.onMute = [this] (bool mute) { client.setTargetMute (mute); };
+    mixTile.onLockedClick = [this] { showLockedReason(); };
+
+    lockedNote.setJustificationType (juce::Justification::centred);
+    lockedNote.setFont (juce::FontOptions (14.0f, juce::Font::bold));
+    lockedNote.setColour (juce::Label::backgroundColourId, colours::amber);
+    lockedNote.setColour (juce::Label::textColourId, colours::onAccent);
+    addChildComponent (lockedNote);
     addAndMakeVisible (mixTile);
     for (int i = 0; i < wing::numSources; ++i)
     {
         auto* tile = tiles.add (new SourceTile());
         tile->onSendLevel = [this, i] (float db) { client.setSendLevel (i, db); };
         tile->onSendOn = [this, i] (bool on) { client.setSendOn (i, on); };
+        tile->onLockedClick = [this] { showLockedReason(); };
         tileContainer.addChildComponent (tile);
     }
     shown.assign ((size_t) wing::numSources, false);
@@ -402,6 +418,29 @@ void ConsolePanel::updateEditable()
     for (auto* t : tiles)
         t->setEditable (edit);
     mixTile.setEditable (edit);
+}
+
+juce::String ConsolePanel::lockedReason() const
+{
+    using Status = wing::ConsoleState::Status;
+    if (locked)
+        return "Faders are locked: StreamRack is in Lock mode. Unlock with the PIN first.";
+    if (state.status != Status::Connected)
+        return "Faders are locked: the WING isn't answering right now (" + statusText() + ").";
+    if (! editToggle.getToggleState())
+        return "Faders are locked: turn on Edit sends (top right) to move them.";
+    return {};
+}
+
+void ConsolePanel::showLockedReason()
+{
+    const auto reason = lockedReason();
+    if (reason.isEmpty())
+        return;
+    lockedNote.setText (reason, juce::dontSendNotification);
+    lockedNote.setVisible (true);
+    lockedNote.toFront (false);
+    lockedNoteUntil = juce::Time::getMillisecondCounter() + 5000;
 }
 
 bool ConsolePanel::showsSource (int i) const
@@ -481,6 +520,9 @@ void ConsolePanel::timerCallback()
         updateEditable();
     }
     lastStatus = state.status;
+
+    if (lockedNote.isVisible() && juce::Time::getMillisecondCounter() > lockedNoteUntil)
+        lockedNote.setVisible (false);
 
     mixTile.update (state.targetMix(), state.target, state.metersFlowing);
     mixTile.setVisible (state.status == wing::ConsoleState::Status::Connected);
@@ -590,6 +632,7 @@ void ConsolePanel::resized()
     // bus as a master strip on the right.
     mixTile.setBounds (r.removeFromRight (76));
     r.removeFromRight (6);
+    lockedNote.setBounds (r.withHeight (32).reduced (40, 0).withY (r.getY() + 40));
     viewport.setBounds (r);
     layoutTiles();
 }
