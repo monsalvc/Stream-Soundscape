@@ -80,6 +80,7 @@ public:
 
     // The same mix, for listening on a second device (the Mac's speakers or headphones).
     MonitorFeed monitor;
+    std::atomic<float> streamPeak { 0.0f }; // the finished mix, for automatic recording; reset after reading
 
     //==========================================================================
     // Metering, read by the UI.

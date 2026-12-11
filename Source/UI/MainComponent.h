@@ -3,6 +3,7 @@
 #include "BusPanel.h"
 #include "ConsolePanel.h"
 #include "Console/WingSimulator.h"
+#include "Engine/AutoRecord.h"
 #include "Engine/MonitorOutput.h"
 #include "MasterPanel.h"
 #include <juce_audio_utils/juce_audio_utils.h>
@@ -44,6 +45,8 @@ private:
     void showRecordMenu();
     void updateRecordButton();
     void monitorClicked();
+    void startRecording();
+    void updateAutoRecord();
     void showMonitorMenu();
     void showConnectDialog();
     void connectConsole (const juce::String& host);
@@ -67,6 +70,8 @@ private:
     juce::TextButton busViewButton { "Bus" }, wingViewButton { "WING Mix" };
     juce::TextButton recordButton, recordMenuButton, monitorButton { "Monitor" }, monitorMenuButton;
     MonitorOutput monitorOutput { rack.monitor };
+    AutoRecord autoRecord;
+    bool autoRecordOn = false;
     std::unique_ptr<juce::FileChooser> folderChooser;
 
     BusPanel busPanel;

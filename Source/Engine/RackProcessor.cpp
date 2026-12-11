@@ -112,6 +112,8 @@ void RackProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBu
         processChunk (inputPtrs.data(), numIn, mix.getWritePointer (0), mix.getWritePointer (1), n);
         recorder.writeStream (mix.getReadPointer (0), mix.getReadPointer (1), n);
         monitor.push (mix.getReadPointer (0), mix.getReadPointer (1), n);
+        if (const float p = juce::jmax (mix.getMagnitude (0, 0, n), mix.getMagnitude (1, 0, n)); p > streamPeak.load())
+            streamPeak = p;
 
         if (numOut >= 2)
         {

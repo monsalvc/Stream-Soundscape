@@ -52,7 +52,11 @@ and loudness) stay on screen in both.
   date and time). The button shows the running time; clicking it again asks before stopping. The
   **▾** menu opens the folder, picks another folder, and can also save the raw bus (before any
   color) as a second file for remixing later. The file is kept playable every 5 s even if the Mac
-  crashes, and the status line warns when the disk has less than 2 GB free. Volunteers can start and
+  crashes, and the status line warns when the disk has less than 2 GB free. **Record automatically
+  when the stream has sound** (in the **▾** menu, off unless you turn it on) starts a recording after
+  3 seconds of sound and stops it after a stretch of silence you choose (2, 5, 10 or 20 minutes). It
+  never stops a recording started by hand, and after a hand stop it waits for a quiet minute
+  before it may start again. Volunteers can start and
   stop recording in Lock mode.
 - **Scenes:** save and recall full snapshots (settings and plugins), for example "Sabbath Worship" or
   "Sabbath School". They are stored in `~/Documents/StreamRack Scenes`.

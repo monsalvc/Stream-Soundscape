@@ -55,6 +55,8 @@ MainComponent::MainComponent (RackProcessor& r, juce::AudioDeviceManager& dm, ju
     recordMenuButton.setConnectedEdges (juce::Button::ConnectedOnLeft);
     addAndMakeVisible (recordButton);
     addAndMakeVisible (recordMenuButton);
+    autoRecordOn = settings.getBoolValue ("recordAuto", false); // off unless someone turns it on
+    autoRecord.setStopAfterSilenceMs ((int64_t) settings.getIntValue ("recordAutoStopMinutes", 5) * 60000);
     updateRecordButton();
 
     audioButton.onClick = [this] { showAudioSettings(); };
@@ -203,6 +205,7 @@ void MainComponent::timerCallback()
 
     if (! wingView)
         busPanel.tick();
+    updateAutoRecord();
     master.tick();
 
     if (--statusCountdown <= 0)
@@ -355,7 +358,9 @@ void MainComponent::updateRecordButton()
                                     + juce::String::formatted ("%d:%02d:%02d", secs / 3600, (secs / 60) % 60, secs % 60));
         recordButton.setColour (juce::TextButton::buttonColourId, colours::red);
         recordButton.setColour (juce::TextButton::textColourOffId, colours::text);
-        recordButton.setTooltip ("Recording. Click to stop and finish the file.");
+        recordButton.setTooltip (autoRecord.isAutomaticRecording()
+                                     ? "Recording (started automatically; stops after silence). Click to stop now."
+                                     : "Recording. Click to stop and finish the file.");
     }
     else
     {
@@ -406,16 +411,43 @@ void MainComponent::showMonitorMenu()
     });
 }
 
+void MainComponent::startRecording()
+{
+    const juce::File folder (settings.getValue ("recordFolder", Recorder::defaultFolder().getFullPathName()));
+    juce::String error;
+    if (! rack.recorder.start (folder, settings.getBoolValue ("recordRaw", false), error))
+        juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon, "Record", error);
+    updateRecordButton();
+    updateStatus();
+}
+
+void MainComponent::updateAutoRecord()
+{
+    const float peakDb = juce::Decibels::gainToDecibels (rack.streamPeak.exchange (0.0f), -100.0f);
+    if (! autoRecordOn)
+        return;
+
+    const auto now = (int64_t) juce::Time::getMillisecondCounterHiRes();
+    switch (autoRecord.update (now, peakDb, rack.recorder.isRecording()))
+    {
+        case AutoRecord::Action::Start:
+            startRecording();
+            break;
+        case AutoRecord::Action::Stop:
+            rack.recorder.stop();
+            updateRecordButton();
+            updateStatus();
+            break;
+        case AutoRecord::Action::None:
+            break;
+    }
+}
+
 void MainComponent::recordClicked()
 {
     if (! rack.recorder.isRecording())
     {
-        const juce::File folder (settings.getValue ("recordFolder", Recorder::defaultFolder().getFullPathName()));
-        juce::String error;
-        if (! rack.recorder.start (folder, settings.getBoolValue ("recordRaw", false), error))
-            juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon, "Record", error);
-        updateRecordButton();
-        updateStatus();
+        startRecording();
         return;
     }
 
@@ -429,6 +461,7 @@ void MainComponent::recordClicked()
         if (safeThis == nullptr || result != 1)
             return;
         safeThis->rack.recorder.stop();
+        safeThis->autoRecord.stoppedByHand();
         safeThis->updateRecordButton();
         safeThis->updateStatus();
     }));
@@ -444,6 +477,13 @@ void MainComponent::showRecordMenu()
     menu.addItem (2, "Choose folder...  (" + folder.getFileName() + ")", ! rack.recorder.isRecording());
     menu.addSeparator();
     menu.addItem (3, "Also record the raw bus (before color)", ! rack.recorder.isRecording(), raw);
+    menu.addSeparator();
+    menu.addItem (5, "Record automatically when the stream has sound", true, autoRecordOn);
+    juce::PopupMenu stopAfter;
+    const int stopMinutes = settings.getIntValue ("recordAutoStopMinutes", 5);
+    for (int minutes : { 2, 5, 10, 20 })
+        stopAfter.addItem (100 + minutes, juce::String (minutes) + " minutes of silence", autoRecordOn, minutes == stopMinutes);
+    menu.addSubMenu ("Stop automatic recordings after", stopAfter, autoRecordOn);
     menu.addSeparator();
     menu.addItem (4, "WAV, 24-bit: about 1 GB per hour of stereo", false, false);
 
@@ -471,6 +511,16 @@ void MainComponent::showRecordMenu()
         else if (result == 3)
         {
             self.settings.setValue ("recordRaw", ! raw);
+        }
+        else if (result == 5)
+        {
+            self.autoRecordOn = ! self.autoRecordOn;
+            self.settings.setValue ("recordAuto", self.autoRecordOn);
+        }
+        else if (result > 100)
+        {
+            self.settings.setValue ("recordAutoStopMinutes", result - 100);
+            self.autoRecord.setStopAfterSilenceMs ((int64_t) (result - 100) * 60000);
         }
     });
 }

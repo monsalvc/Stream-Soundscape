@@ -7,6 +7,7 @@
 #include "Engine/RackProcessor.h"
 #include "Console/WingSimulator.h"
 #include "Engine/MonitorFeed.h"
+#include "Engine/AutoRecord.h"
 #include <juce_audio_utils/juce_audio_utils.h>
 #include <cstdio>
 
@@ -963,6 +964,55 @@ void testMonitorFeed()
         afterRestart = juce::jmax (afterRestart, std::abs (v));
     check (afterRestart < 1e-6f, "monitor: restarts from fresh audio after being off", afterRestart);
 }
+
+//==============================================================================
+void testAutoRecord()
+{
+    sr::AutoRecord ar;
+    ar.setStopAfterSilenceMs (5 * 60000);
+    bool recording = false;
+    int starts = 0, stops = 0;
+    // Simulates the app's 30 Hz timer: level in dB per tick.
+    const auto run = [&] (int64_t fromMs, int64_t toMs, float db)
+    {
+        for (int64_t t = fromMs; t < toMs; t += 33)
+            switch (ar.update (t, db, recording))
+            {
+                case sr::AutoRecord::Action::Start: recording = true; ++starts; break;
+                case sr::AutoRecord::Action::Stop: recording = false; ++stops; break;
+                case sr::AutoRecord::Action::None: break;
+            }
+    };
+
+    run (0, 60000, -90.0f);             // a quiet minute before the service
+    run (60000, 61000, -20.0f);         // a one-second bump: no recording
+    run (61000, 62000, -90.0f);
+    check (starts == 0, "auto record: a short sound doesn't start it", starts);
+    run (62000, 66000, -20.0f);         // the service starts
+    check (starts == 1 && recording, "auto record: starts after 3 s of sound", starts);
+    run (66000, 66000 + 4 * 60000, -90.0f); // a 4-minute pause (prayer, transition)
+    check (recording, "auto record: keeps going through a 4-minute pause", 0);
+    run (306000, 400000, -20.0f);
+    run (400000, 400000 + 5 * 60000 + 1000, -90.0f); // service over
+    check (stops == 1 && ! recording, "auto record: stops after 5 minutes of silence", stops);
+
+    // A recording started by hand is never stopped by it.
+    recording = true;
+    run (800000, 800000 + 10 * 60000, -90.0f);
+    check (recording && stops == 1, "auto record: leaves a hand-started recording alone", stops);
+
+    // Stopped by hand while there's sound: no instant restart; re-arms after a quiet minute.
+    recording = false;
+    run (2000000, 2010000, -20.0f);    // sound: it starts on its own
+    recording = false;                 // someone clicks Stop
+    ar.stoppedByHand();
+    const int before = starts;
+    run (2010000, 2020000, -20.0f);    // the sound carries on
+    check (starts == before && ! recording, "auto record: no restart right after a hand stop", starts - before);
+    run (2020000, 2090000, -90.0f);
+    run (2090000, 2095000, -20.0f);
+    check (starts > before && recording, "auto record: re-arms after a quiet minute", starts - before);
+}
 } // namespace
 
 int main()
@@ -979,6 +1029,7 @@ int main()
     testNetworkDevices();
     testRecorder();
     testMonitorFeed();
+    testAutoRecord();
     testWingProtocol();
     testWingClient();
     std::printf ("\n%s (%d failure%s)\n", failures == 0 ? "ALL PASSED" : "FAILED", failures, failures == 1 ? "" : "s");
