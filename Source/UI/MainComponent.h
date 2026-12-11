@@ -3,6 +3,7 @@
 #include "BusPanel.h"
 #include "ConsolePanel.h"
 #include "Console/WingSimulator.h"
+#include "Engine/MonitorOutput.h"
 #include "MasterPanel.h"
 #include <juce_audio_utils/juce_audio_utils.h>
 #include <juce_cryptography/juce_cryptography.h>
@@ -42,6 +43,8 @@ private:
     void recordClicked();
     void showRecordMenu();
     void updateRecordButton();
+    void monitorClicked();
+    void showMonitorMenu();
     void showConnectDialog();
     void connectConsole (const juce::String& host);
     void disconnectConsole();
@@ -62,7 +65,8 @@ private:
     juce::TextButton audioButton { "Audio..." }, pluginsButton { "Plugins..." }, scenesButton { "Scenes" },
         lockButton { "Lock" };
     juce::TextButton busViewButton { "Bus" }, wingViewButton { "WING Mix" };
-    juce::TextButton recordButton, recordMenuButton;
+    juce::TextButton recordButton, recordMenuButton, monitorButton { "Monitor" }, monitorMenuButton;
+    MonitorOutput monitorOutput { rack.monitor };
     std::unique_ptr<juce::FileChooser> folderChooser;
 
     BusPanel busPanel;

@@ -87,6 +87,7 @@ void RackProcessor::prepareToPlay (double sampleRate, int maximumExpectedSamples
     fadeFromPair = -1;
     loudness.prepare (sampleRate);
     recorder.prepare (sampleRate);
+    monitor.prepareSource (sampleRate);
     masterGain.reset (sampleRate, 0.05);
     verbReturn.reset (sampleRate, 0.05);
 }
@@ -110,6 +111,7 @@ void RackProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBu
 
         processChunk (inputPtrs.data(), numIn, mix.getWritePointer (0), mix.getWritePointer (1), n);
         recorder.writeStream (mix.getReadPointer (0), mix.getReadPointer (1), n);
+        monitor.push (mix.getReadPointer (0), mix.getReadPointer (1), n);
 
         if (numOut >= 2)
         {

@@ -4,6 +4,7 @@
 #include "Leveler.h"
 #include "LoudnessMeter.h"
 #include "PluginHost.h"
+#include "MonitorFeed.h"
 #include "Recorder.h"
 
 namespace sr
@@ -76,6 +77,9 @@ public:
     //==========================================================================
     // Records the stream mix (and optionally the raw bus) to WAV files.
     Recorder recorder;
+
+    // The same mix, for listening on a second device (the Mac's speakers or headphones).
+    MonitorFeed monitor;
 
     //==========================================================================
     // Metering, read by the UI.

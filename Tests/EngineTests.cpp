@@ -6,6 +6,7 @@
 #include "Engine/PitchCorrector.h"
 #include "Engine/RackProcessor.h"
 #include "Console/WingSimulator.h"
+#include "Engine/MonitorFeed.h"
 #include <juce_audio_utils/juce_audio_utils.h>
 #include <cstdio>
 
@@ -897,6 +898,71 @@ void testRecorder()
     check (std::abs (rawPeak - 0.5f) < 0.002f, "recorder: raw file is the bus before processing", rawPeak);
     folder.deleteRecursively();
 }
+
+//==============================================================================
+// The monitor feed between two devices on different clocks: 48 kHz in, 44.1 kHz out, with the
+// input clock also running 0.1 % fast. The listening side must keep playing without gaps.
+void testMonitorFeed()
+{
+    sr::MonitorFeed feed;
+    feed.prepareSource (fs);
+    feed.setGain (1.0f);
+    feed.setEnabled (true);
+
+    const double inRate = fs * 1.001, outRate = 44100.0;
+    const int inBlock = 256, outBlock = 512;
+    std::vector<float> inL (inBlock), inR (inBlock), outL (outBlock), outR (outBlock);
+    double phase = 0, inClock = 0, outClock = 0;
+    int silentBlocks = 0, blocks = 0;
+    float peak = 0.0f, maxStep = 0.0f, last = 0.0f;
+
+    for (double t = 0; t < 8.0; t += 0.001)
+    {
+        while (inClock < t)
+        {
+            for (int i = 0; i < inBlock; ++i)
+            {
+                inL[(size_t) i] = inR[(size_t) i] = 0.5f * (float) std::sin (phase);
+                phase += juce::MathConstants<double>::twoPi * 220.0 / fs;
+            }
+            feed.push (inL.data(), inR.data(), inBlock);
+            inClock += inBlock / inRate;
+        }
+        while (outClock < t)
+        {
+            feed.pull (outL.data(), outR.data(), outBlock, outRate);
+            outClock += outBlock / outRate;
+            if (t > 1.0) // after the first second (filling up, volume ramp)
+            {
+                if (blocks++ == 0)
+                    last = outL[0];
+                float blockPeak = 0.0f;
+                for (int i = 0; i < outBlock; ++i)
+                {
+                    blockPeak = juce::jmax (blockPeak, std::abs (outL[(size_t) i]));
+                    maxStep = juce::jmax (maxStep, std::abs (outL[(size_t) i] - last));
+                    last = outL[(size_t) i];
+                }
+                peak = juce::jmax (peak, blockPeak);
+                if (blockPeak < 0.1f)
+                    ++silentBlocks;
+            }
+        }
+    }
+    check (silentBlocks == 0, "monitor: plays without gaps across two clocks (silent blocks)", silentBlocks);
+    check (std::abs (peak - 0.5f) < 0.02f, "monitor: same level as the stream mix", peak);
+    check (maxStep < 0.05f, "monitor: no clicks (largest sample step)", maxStep);
+
+    // Off: nothing is queued, so turning it back on starts with fresh audio.
+    feed.setEnabled (false);
+    feed.push (inL.data(), inR.data(), inBlock);
+    feed.setEnabled (true);
+    feed.pull (outL.data(), outR.data(), outBlock, outRate);
+    float afterRestart = 0.0f;
+    for (auto v : outL)
+        afterRestart = juce::jmax (afterRestart, std::abs (v));
+    check (afterRestart < 1e-6f, "monitor: restarts from fresh audio after being off", afterRestart);
+}
 } // namespace
 
 int main()
@@ -912,6 +978,7 @@ int main()
     testBusMode();
     testNetworkDevices();
     testRecorder();
+    testMonitorFeed();
     testWingProtocol();
     testWingClient();
     std::printf ("\n%s (%d failure%s)\n", failures == 0 ? "ALL PASSED" : "FAILED", failures, failures == 1 ? "" : "s");

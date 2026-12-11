@@ -30,6 +30,21 @@ MainComponent::MainComponent (RackProcessor& r, juce::AudioDeviceManager& dm, ju
     status.setFont (juce::FontOptions (12.0f));
     addAndMakeVisible (status);
 
+    // Monitor: the same finished mix on this Mac's speakers or headphones. Separate from the main
+    // output, which keeps feeding the stream computer. Off at every launch (speakers in a room).
+    monitorButton.setClickingTogglesState (true);
+    monitorButton.setColour (juce::TextButton::buttonOnColourId, colours::accent);
+    monitorButton.setTooltip ("Listen to the stream mix (after color) on this Mac's speakers, or headphones when plugged in");
+    monitorButton.onClick = [this] { monitorClicked(); };
+    monitorMenuButton.setButtonText (juce::String (juce::CharPointer_UTF8 ("\xe2\x96\xbe")));
+    monitorMenuButton.setTooltip ("Monitor volume");
+    monitorMenuButton.onClick = [this] { showMonitorMenu(); };
+    monitorButton.setConnectedEdges (juce::Button::ConnectedOnRight);
+    monitorMenuButton.setConnectedEdges (juce::Button::ConnectedOnLeft);
+    rack.monitor.setGain ((float) settings.getDoubleValue ("monitorVolume", 0.7));
+    addAndMakeVisible (monitorButton);
+    addAndMakeVisible (monitorMenuButton);
+
     // Recording: the finished stream mix (and optionally the raw bus) to WAV files.
     recordButton.setTooltip ("Record the stream mix to a WAV file");
     recordButton.onClick = [this] { recordClicked(); };
@@ -161,6 +176,9 @@ void MainComponent::resized()
     if (recordMenuButton.isVisible())
         recordMenuButton.setBounds (bar.removeFromRight (22));
     recordButton.setBounds (bar.removeFromRight (narrowBar ? 74 : 104));
+    bar.removeFromRight (narrowBar ? 4 : 8);
+    monitorMenuButton.setBounds (bar.removeFromRight (22));
+    monitorButton.setBounds (bar.removeFromRight (narrowBar ? 64 : 84));
     bar.removeFromRight (narrowBar ? 4 : 10);
     status.setVisible (bar.getWidth() >= 80);
     status.setBounds (bar);
@@ -346,6 +364,46 @@ void MainComponent::updateRecordButton()
         recordButton.setColour (juce::TextButton::textColourOffId, colours::red);
         recordButton.setTooltip ("Record the stream mix to a WAV file");
     }
+}
+
+void MainComponent::monitorClicked()
+{
+    monitorOutput.setOn (monitorButton.getToggleState());
+    if (monitorButton.getToggleState() && monitorOutput.getError().isNotEmpty())
+    {
+        monitorButton.setToggleState (false, juce::dontSendNotification);
+        monitorOutput.setOn (false);
+        juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon, "Monitor",
+                                                "Couldn't open this Mac's speakers or headphones: " + monitorOutput.getError());
+        return;
+    }
+    monitorButton.setTooltip (monitorOutput.isOn() ? "Monitoring on " + monitorOutput.getDeviceName() + ". Click to stop."
+                                                   : "Listen to the stream mix (after color) on this Mac's speakers, or headphones when plugged in");
+}
+
+void MainComponent::showMonitorMenu()
+{
+    const float volume = (float) settings.getDoubleValue ("monitorVolume", 0.7);
+    juce::PopupMenu menu;
+    menu.addSectionHeader ("Monitor volume");
+    const int levels[] = { 100, 85, 70, 50, 35, 20 };
+    for (int i = 0; i < 6; ++i)
+        menu.addItem (i + 1, juce::String (levels[i]) + " %", true, std::abs (volume * 100.0f - (float) levels[i]) < 1.0f);
+    menu.addSeparator();
+    const auto device = monitorOutput.isOn() ? monitorOutput.getDeviceName() : juce::String ("this Mac's speakers or headphones");
+    menu.addItem (100, "Plays on: " + device, false, false);
+    menu.addItem (101, "The stream computer's feed isn't affected", false, false);
+
+    juce::Component::SafePointer<MainComponent> safeThis (this);
+    menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&monitorMenuButton), [safeThis] (int result)
+    {
+        if (safeThis == nullptr || result < 1 || result > 6)
+            return;
+        const int steps[] = { 100, 85, 70, 50, 35, 20 };
+        const float v = (float) steps[result - 1] / 100.0f;
+        safeThis->settings.setValue ("monitorVolume", v);
+        safeThis->rack.monitor.setGain (v);
+    });
 }
 
 void MainComponent::recordClicked()

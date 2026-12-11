@@ -43,6 +43,10 @@ and loudness) stay on screen in both.
   against the -14 LUFS YouTube target. Green means on target, amber means quiet, red means hot.
 - **WING Mix:** the console channels feeding the stream bus, with who is talking, what is muted, and
   the stream sends, which can be adjusted from here without touching the house mix.
+- **Monitor:** the **Monitor** button plays the finished stream mix (after color) on this Mac's
+  own speakers, or on headphones as soon as they're plugged in. It's a separate output: the main
+  output chosen in **Audio...** keeps feeding the stream computer whether Monitor is on or off. The
+  **▾** menu sets the listening volume. Monitor is off every time StreamRack starts.
 - **Recording:** **● Record** in the top bar saves the finished stream mix (exactly what goes to
   Wirecast) as a 24-bit WAV file, about 1 GB per hour, in `~/Music/StreamRack Recordings` (named by
   date and time). The button shows the running time; clicking it again asks before stopping. The
@@ -241,6 +245,7 @@ To use an existing JUCE checkout instead of downloading it, pass `-DSTREAMRACK_J
 | `Source/Engine/PitchCorrector.h` | Vocal pitch detection (YIN) and pitch-synchronous shifter |
 | `Source/Engine/PluginSlot.*`, `PluginHost.*` | VST3/AU hosting |
 | `Source/Engine/Recorder.*` | WAV recording of the stream mix and the raw bus |
+| `Source/Engine/MonitorFeed.h`, `MonitorOutput.*` | Listening on the Mac's own output, separate from the main output |
 | `Source/Engine/Params.*` | Every parameter, its range and its default |
 | `Source/Console/*` | WING network protocol (OSC control, binary meters, discovery), the client, and a simulated WING |
 | `Source/UI/*` | Main window, Bus view, WING Mix view, master panel, plugin windows |
