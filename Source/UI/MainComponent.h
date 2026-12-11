@@ -47,7 +47,6 @@ private:
     void monitorClicked();
     void startRecording();
     void updateAutoRecord();
-    void showMonitorMenu();
     void showConnectDialog();
     void connectConsole (const juce::String& host);
     void disconnectConsole();
@@ -68,7 +67,8 @@ private:
     juce::TextButton audioButton { "Audio..." }, pluginsButton { "Plugins..." }, scenesButton { "Scenes" },
         lockButton { "Lock" };
     juce::TextButton busViewButton { "Bus" }, wingViewButton { "WING Mix" };
-    juce::TextButton recordButton, recordMenuButton, monitorButton { "Monitor" }, monitorMenuButton;
+    juce::TextButton recordButton, recordMenuButton;
+    HeadphoneButton monitorButton;
     MonitorOutput monitorOutput { rack.monitor };
     AutoRecord autoRecord;
     bool autoRecordOn = false;

@@ -43,10 +43,11 @@ and loudness) stay on screen in both.
   against the -14 LUFS YouTube target. Green means on target, amber means quiet, red means hot.
 - **WING Mix:** the console channels feeding the stream bus, with who is talking, what is muted, and
   the stream sends, which can be adjusted from here without touching the house mix.
-- **Monitor:** the **Monitor** button plays the finished stream mix (after color) on this Mac's
-  own speakers, or on headphones as soon as they're plugged in. It's a separate output: the main
-  output chosen in **Audio...** keeps feeding the stream computer whether Monitor is on or off. The
-  **▾** menu sets the listening volume. Monitor is off every time StreamRack starts.
+- **Monitor:** the round **headphone** button plays the finished stream mix (after color) on this
+  Mac's own speakers, or on headphones as soon as they're plugged in. It turns orange while on. Use
+  the Mac's volume to set how loud. It's a separate output: the main output chosen in **Audio...**
+  keeps feeding the stream computer whether the monitor is on or off. It's off every time
+  StreamRack starts.
 - **Recording:** **● Record** in the top bar saves the finished stream mix (exactly what goes to
   Wirecast) as a 24-bit WAV file, about 1 GB per hour, in `~/Music/StreamRack Recordings` (named by
   date and time). The button shows the running time; clicking it again asks before stopping. The

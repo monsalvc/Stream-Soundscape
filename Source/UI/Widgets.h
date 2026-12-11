@@ -121,6 +121,41 @@ private:
     std::unique_ptr<Apvts::ButtonAttachment> attachment;
 };
 
+// Round on/off button with a headphone symbol (the Monitor button). Orange when on.
+class HeadphoneButton : public juce::Button
+{
+public:
+    HeadphoneButton() : juce::Button ("Monitor") { setClickingTogglesState (true); }
+
+    void paintButton (juce::Graphics& g, bool highlighted, bool down) override
+    {
+        const auto size = (float) juce::jmin (getWidth(), getHeight()) - 2.0f;
+        const auto circle = getLocalBounds().toFloat().withSizeKeepingCentre (size, size);
+        const bool on = getToggleState();
+        auto fill = on ? colours::accent : colours::panelRaised;
+        if (highlighted || down)
+            fill = fill.brighter (0.15f);
+        g.setColour (fill);
+        g.fillEllipse (circle);
+        g.setColour (on ? colours::accent.brighter (0.3f) : colours::outline);
+        g.drawEllipse (circle.reduced (0.5f), 1.0f);
+
+        // Headphones: a headband arc and two ear cups.
+        const auto icon = circle.reduced (size * 0.25f);
+        const auto ink = on ? colours::onAccent : colours::text;
+        juce::Path band;
+        band.addCentredArc (icon.getCentreX(), icon.getCentreY() + icon.getHeight() * 0.08f, icon.getWidth() * 0.45f,
+                            icon.getHeight() * 0.45f, 0.0f, -juce::MathConstants<float>::halfPi * 1.05f,
+                            juce::MathConstants<float>::halfPi * 1.05f, true);
+        g.setColour (ink);
+        g.strokePath (band, juce::PathStrokeType (size * 0.07f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+        const float cupW = icon.getWidth() * 0.24f, cupH = icon.getHeight() * 0.42f;
+        const float cupY = icon.getCentreY() + icon.getHeight() * 0.02f;
+        g.fillRoundedRectangle (icon.getX() + icon.getWidth() * 0.02f, cupY, cupW, cupH, cupW * 0.35f);
+        g.fillRoundedRectangle (icon.getRight() - icon.getWidth() * 0.02f - cupW, cupY, cupW, cupH, cupW * 0.35f);
+    }
+};
+
 // Lays knobs out left to right inside an area.
 inline void layoutRow (juce::Rectangle<int> area, std::initializer_list<juce::Component*> items, int itemWidth)
 {
