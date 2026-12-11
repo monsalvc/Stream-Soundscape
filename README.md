@@ -188,8 +188,9 @@ right.
   WING: **Setup → Network**). macOS will ask whether StreamRack may find devices on the local
   network: click **Allow** (it can be changed later in System Settings → Privacy & Security → Local
   Network). StreamRack reconnects to the same console when it starts.
-- **Pick the stream bus** in the dropdown (it picks a bus named "STREAM" by itself). Named channels
-  are always shown; **All channels** adds the unnamed ones.
+- **Sidebar (like BoxCast's):** pick the stream bus under **Mix Target** (it picks a bus named
+  "STREAM" by itself). **Channels** shows bank tiles (**Input 1-16, 17-32, 33-40, Aux 1-8**) with mini
+  meters; click one to show those strips. **Virtual Groups** shows your groups instead.
 - **What the strips mean:** a green outline (and green signal light) means the channel is live on
   the stream. An amber outline means someone is talking or playing on a channel the stream can't
   hear: it's muted (**MUTE!**) or it's a post-fader send with the channel fader down. **OFF** under
@@ -198,11 +199,11 @@ right.
   0 dB), switch a send **ON**/off, or move and mute the stream bus on the master strip. These only
   change the stream: the channel faders and mutes that the house hears stay on the console (their
   lights are display-only). Lock mode makes the view look-only.
-- **Groups (tabs on the left):** **All** shows every channel; **Voices**, **Instruments** and any
-  group made with **+ New group** show only the channels you put in them. To fill a group, select its
-  tab, click **Choose channels**, click the strips that belong (a tick marks members; click again to
-  take one out), then **Done**. **Rename / delete** is under the tabs. Groups are saved on this Mac
-  and only change what's shown, never the console.
+- **Virtual groups:** **Voices**, **Instruments** and any group made with **+ New group** show only
+  the channels you put in them, from anywhere on the console. To fill a group, select its tile, click
+  **Choose channels**, click the strips that belong (a tick marks members; click again to take one
+  out), then **Done**. **Rename / delete** is under it. Groups are saved on this Mac straight away and
+  only change what's shown, never the console.
 - **Names:** StreamRack shows the name the WING's screen shows. If a channel has no name of its own,
   it shows the name of the input it's patched to. If names are still missing, **Connect... → Copy
   diagnostics** copies what the console has been answering, to send to whoever looks after

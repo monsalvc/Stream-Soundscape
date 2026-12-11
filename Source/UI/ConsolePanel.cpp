@@ -391,24 +391,27 @@ ConsolePanel::ConsolePanel (wing::WingClient& c, juce::PropertiesFile& s) : clie
     targetBox.onChange = [this] { targetChosen(); };
     addAndMakeVisible (targetBox);
 
-    allToggle.setTooltip ("Also show unnamed channels");
-    allToggle.setToggleState (settings.getBoolValue ("wingShowAll", false), juce::dontSendNotification);
-    allToggle.onClick = [this]
+    // Sidebar, like BoxCast's: Channels (banks) or Virtual Groups, the mix target, then tiles.
+    for (auto* b : { &channelsButton, &groupsButton })
     {
-        settings.setValue ("wingShowAll", allToggle.getToggleState());
-        layoutTiles();
-    };
-    addAndMakeVisible (allToggle);
+        b->setClickingTogglesState (true);
+        b->setRadioGroupId (2002);
+        addAndMakeVisible (b);
+    }
+    channelsButton.setConnectedEdges (juce::Button::ConnectedOnBottom);
+    groupsButton.setConnectedEdges (juce::Button::ConnectedOnTop);
+    channelsButton.onClick = [this] { setGroupsView (false); };
+    groupsButton.onClick = [this] { setGroupsView (true); };
+    mixTargetLabel.setFont (juce::FontOptions (11.0f, juce::Font::bold));
+    mixTargetLabel.setColour (juce::Label::textColourId, colours::dim);
+    addAndMakeVisible (mixTargetLabel);
 
     // Virtual groups: tabs on the left.
     groups = settings.containsKey ("wingGroups") ? wing::ChannelGroups::fromString (settings.getValue ("wingGroups"))
                                                  : wing::ChannelGroups::defaults();
-    allTab.setTooltip ("Every channel");
-    allTab.onClick = [this] { selectTab (-1); };
-    addAndMakeVisible (allTab);
     addGroupButton.setTooltip ("Make a new group, then choose its channels");
     addGroupButton.onClick = [this] { addGroup(); };
-    addAndMakeVisible (addGroupButton);
+    addChildComponent (addGroupButton);
     chooseButton.setTooltip ("Click strips to add them to this group or take them out");
     chooseButton.onClick = [this] { setChoosing (! choosing); };
     addChildComponent (chooseButton);
@@ -446,8 +449,9 @@ ConsolePanel::ConsolePanel (wing::WingClient& c, juce::PropertiesFile& s) : clie
 
     client.setTarget (wing::Target::fromString (settings.getValue ("wingTarget", "bus1")));
     refreshTargets();
-    rebuildTabs();
-    selectTab (settings.getIntValue ("wingGroupTab", -1));
+    currentBank = juce::jlimit (0, 3, settings.getIntValue ("wingBank", 0));
+    currentGroup = settings.getIntValue ("wingGroupTab", groups.groups.empty() ? -1 : 0);
+    setGroupsView (settings.getBoolValue ("wingGroupsView", false));
     startTimerHz (20);
 }
 
@@ -463,8 +467,7 @@ void ConsolePanel::setLocked (bool shouldLock)
     targetBox.setEnabled (! locked);
     if (locked)
         setChoosing (false);
-    addGroupButton.setVisible (! locked);
-    selectTab (currentGroup); // refreshes the group buttons
+    setGroupsView (groupsView); // refreshes the group buttons
     updateEditable();
 }
 
@@ -498,45 +501,141 @@ void ConsolePanel::showLockedReason()
     lockedNoteUntil = juce::Time::getMillisecondCounter() + 5000;
 }
 
-void ConsolePanel::rebuildTabs()
+namespace
 {
-    groupTabs.clear();
-    for (int g = 0; g < (int) groups.groups.size(); ++g)
+    struct Bank
     {
-        auto* b = groupTabs.add (new juce::TextButton (groups.groups[(size_t) g].name));
-        b->setClickingTogglesState (false);
-        b->onClick = [this, g] { selectTab (g); };
-        addAndMakeVisible (b);
+        const char* name;
+        int first, count;
+    };
+    const Bank banks[] = { { "Input 1-16", 0, 16 }, { "Input 17-32", 16, 16 }, { "Input 33-40", 32, 8 }, { "Aux 1-8", 40, 8 } };
+} // namespace
+
+void ConsolePanel::setGroupsView (bool showGroups)
+{
+    if (showGroups != groupsView)
+        setChoosing (false);
+    groupsView = showGroups;
+    settings.setValue ("wingGroupsView", groupsView);
+    channelsButton.setToggleState (! groupsView, juce::dontSendNotification);
+    groupsButton.setToggleState (groupsView, juce::dontSendNotification);
+    rebuildNav();
+}
+
+void ConsolePanel::rebuildNav()
+{
+    navTiles.clear();
+    const int count = groupsView ? (int) groups.groups.size() : (int) std::size (banks);
+    for (int n = 0; n < count; ++n)
+    {
+        auto* tile = navTiles.add (new NavTile (groupsView ? groups.groups[(size_t) n].name : juce::String (banks[n].name)));
+        tile->onClick = [this, n] { selectNav (n); };
+        addAndMakeVisible (tile);
     }
+    selectNav (groupsView ? currentGroup : currentBank);
+}
+
+void ConsolePanel::selectNav (int index)
+{
+    if (groupsView)
+    {
+        if (! juce::isPositiveAndBelow (index, (int) groups.groups.size()))
+            index = groups.groups.empty() ? -1 : 0;
+        if (index != currentGroup)
+            setChoosing (false);
+        currentGroup = index;
+        settings.setValue ("wingGroupTab", currentGroup);
+    }
+    else
+    {
+        currentBank = juce::jlimit (0, (int) std::size (banks) - 1, index);
+        settings.setValue ("wingBank", currentBank);
+    }
+    for (int n = 0; n < navTiles.size(); ++n)
+        navTiles[n]->setSelected (n == (groupsView ? currentGroup : currentBank));
+
+    addGroupButton.setVisible (groupsView && ! locked);
+    chooseButton.setVisible (groupsView && currentGroup >= 0 && ! locked);
+    groupMenuButton.setVisible (groupsView && currentGroup >= 0 && ! locked);
     resized();
 }
 
-void ConsolePanel::selectTab (int group)
+std::vector<int> ConsolePanel::sourcesOf (int navIndex) const
 {
-    if (! juce::isPositiveAndBelow (group, (int) groups.groups.size()))
-        group = -1;
-    if (group != currentGroup)
-        setChoosing (false);
-    currentGroup = group;
-    settings.setValue ("wingGroupTab", currentGroup);
-
-    const auto paintTab = [] (juce::TextButton& b, bool selected)
+    std::vector<int> result;
+    if (groupsView)
     {
-        b.setColour (juce::TextButton::buttonColourId, selected ? colours::accent : colours::panelRaised);
-        b.setColour (juce::TextButton::textColourOffId, selected ? colours::onAccent : colours::text);
-    };
-    paintTab (allTab, currentGroup < 0);
-    for (int g = 0; g < groupTabs.size(); ++g)
-        paintTab (*groupTabs[g], g == currentGroup);
+        if (juce::isPositiveAndBelow (navIndex, (int) groups.groups.size()))
+            result.assign (groups.groups[(size_t) navIndex].members.begin(), groups.groups[(size_t) navIndex].members.end());
+    }
+    else if (juce::isPositiveAndBelow (navIndex, (int) std::size (banks)))
+    {
+        for (int i = 0; i < banks[navIndex].count; ++i)
+            result.push_back (banks[navIndex].first + i);
+    }
+    return result;
+}
 
-    chooseButton.setVisible (currentGroup >= 0 && ! locked);
-    groupMenuButton.setVisible (currentGroup >= 0 && ! locked);
-    resized();
+//==============================================================================
+void NavTile::setLevels (std::vector<float> levelsDb)
+{
+    if (levels.size() != levelsDb.size())
+        levels.assign (levelsDb.size(), -100.0f);
+    for (size_t i = 0; i < levels.size(); ++i)
+        levels[i] = levelsDb[i] > levels[i] ? levelsDb[i] : juce::jmax (levelsDb[i], levels[i] - 1.2f);
+    repaint();
+}
+
+void NavTile::setSelected (bool shouldBeSelected)
+{
+    selected = shouldBeSelected;
+    repaint();
+}
+
+void NavTile::paintButton (juce::Graphics& g, bool highlighted, bool)
+{
+    auto r = getLocalBounds().toFloat().reduced (1.0f);
+    g.setColour (selected ? colours::panelRaised.brighter (0.15f) : (highlighted ? colours::panelRaised : colours::panel));
+    g.fillRoundedRectangle (r, 6.0f);
+    g.setColour (selected ? colours::accent : colours::outline);
+    g.drawRoundedRectangle (r.reduced (0.5f), 6.0f, selected ? 2.0f : 1.0f);
+
+    auto content = r.reduced (8.0f, 6.0f);
+    auto label = content.removeFromBottom (16.0f);
+    g.setColour (colours::text);
+    g.setFont (juce::FontOptions (11.5f, juce::Font::bold));
+    g.drawFittedText (getButtonText(), label.toNearestInt(), juce::Justification::centred, 1);
+    content.removeFromBottom (3.0f);
+
+    // One mini meter per channel.
+    const int n = juce::jmax (1, (int) levels.size());
+    const float barW = content.getWidth() / (float) n;
+    for (int i = 0; i < n; ++i)
+    {
+        auto bar = juce::Rectangle<float> (content.getX() + barW * (float) i, content.getY(), juce::jmax (1.0f, barW - 1.5f), content.getHeight());
+        g.setColour (colours::background);
+        g.fillRect (bar);
+        if (i >= (int) levels.size())
+            continue;
+        const float db = levels[(size_t) i];
+        const float p = juce::jlimit (0.0f, 1.0f, (db + 60.0f) / 60.0f);
+        if (p <= 0.0f)
+            continue;
+        g.setColour (db > -3.0f ? colours::red : (db > -12.0f ? colours::amber : colours::green));
+        g.fillRect (bar.withTop (bar.getBottom() - bar.getHeight() * p));
+    }
+    if (levels.empty())
+    {
+        g.setColour (colours::dim);
+        g.setFont (juce::FontOptions (10.0f));
+        g.drawFittedText ("empty", content.toNearestInt(), juce::Justification::centred, 1);
+    }
 }
 
 void ConsolePanel::saveGroups()
 {
     settings.setValue ("wingGroups", groups.toString());
+    settings.saveIfNeeded(); // straight to disk: a group someone just built shouldn't depend on a clean quit
 }
 
 void ConsolePanel::setChoosing (bool shouldChoose)
@@ -569,8 +668,8 @@ void ConsolePanel::addGroup()
         auto& self = *safeThis;
         self.groups.groups.push_back ({ name, {} });
         self.saveGroups();
-        self.rebuildTabs();
-        self.selectTab ((int) self.groups.groups.size() - 1);
+        self.currentGroup = (int) self.groups.groups.size() - 1;
+        self.setGroupsView (true);
         self.setChoosing (true); // go straight to picking its channels
     }), true);
 }
@@ -593,8 +692,8 @@ void ConsolePanel::showGroupMenu()
         {
             self.groups.groups.erase (self.groups.groups.begin() + g);
             self.saveGroups();
-            self.rebuildTabs();
-            self.selectTab (-1);
+            self.currentGroup = 0;
+            self.rebuildNav();
         }
         else if (result == 1)
         {
@@ -612,8 +711,8 @@ void ConsolePanel::showGroupMenu()
                     return;
                 safeThis->groups.groups[(size_t) g].name = name;
                 safeThis->saveGroups();
-                safeThis->rebuildTabs();
-                safeThis->selectTab (g);
+                safeThis->currentGroup = g;
+                safeThis->rebuildNav();
             }), true);
         }
     });
@@ -621,14 +720,12 @@ void ConsolePanel::showGroupMenu()
 
 bool ConsolePanel::showsSource (int i) const
 {
-    const auto& s = state.sources[(size_t) i];
-    if (! s.known)
+    if (! state.sources[(size_t) i].known)
         return false;
-    // Named channels always (so a send switched off here can be switched back on), plus anything
-    // sent to the stream; All channels adds the unnamed rest.
-    const bool listed = allToggle.getToggleState() || s.name.isNotEmpty() || (s.sendOn && s.sendLevel > -90.0f);
-    if (currentGroup < 0 || choosing)
-        return listed; // choosing: every channel, so any can be added
+    if (choosing)
+        return true; // every channel, so any can be added to the group
+    if (! groupsView)
+        return i >= banks[currentBank].first && i < banks[currentBank].first + banks[currentBank].count;
     return groups.contains (currentGroup, i);
 }
 
@@ -703,6 +800,15 @@ void ConsolePanel::timerCallback()
     if (lockedNote.isVisible() && juce::Time::getMillisecondCounter() > lockedNoteUntil)
         lockedNote.setVisible (false);
 
+    for (int n = 0; n < navTiles.size(); ++n)
+    {
+        std::vector<float> levels;
+        for (int source : sourcesOf (n))
+            if (levels.size() < 16)
+                levels.push_back (state.sources[(size_t) source].inputDb());
+        navTiles[n]->setLevels (std::move (levels));
+    }
+
     mixTile.update (state.targetMix(), state.target, state.metersFlowing);
     mixTile.setVisible (state.status == wing::ConsoleState::Status::Connected);
     repaint (statusArea);
@@ -763,12 +869,13 @@ void ConsolePanel::paint (juce::Graphics& g)
     else if (state.status == Status::Connected)
     {
         const bool any = std::any_of (shown.begin(), shown.end(), [] (bool b) { return b; });
-        if (! any && currentGroup >= 0 && ! choosing)
+        if (! any && groupsView && currentGroup >= 0 && ! choosing)
             hint = "No channels in " + groups.groups[(size_t) currentGroup].name
                    + " yet. Click Choose channels (bottom left), then click the strips that belong in it.";
+        else if (! any && groupsView)
+            hint = "No groups yet. Click + New group on the left.";
         else if (! any)
-            hint = "No named channels and nothing sent to " + state.target.label()
-                   + " yet. Pick the bus that feeds the stream above, or turn on All channels.";
+            hint = "The console hasn't sent any channels for this bank yet.";
     }
     if (hint.isNotEmpty())
     {
@@ -793,9 +900,6 @@ void ConsolePanel::resized()
         r.removeFromTop (6);
         header = r.removeFromTop (28);
     }
-    allToggle.setBounds (header.removeFromRight (110));
-    header.removeFromRight (6);
-    targetBox.setBounds (header.removeFromRight (juce::jmin (220, header.getWidth() / 2)));
     if (! twoRows)
     {
         header.removeFromRight (8);
@@ -803,25 +907,34 @@ void ConsolePanel::resized()
     }
     r.removeFromTop (12);
 
-    // Group tabs down the left.
-    tabsArea = r.removeFromLeft (getWidth() < 600 ? 100 : 128);
+    // Sidebar down the left: view switch, mix target, then the bank or group tiles.
+    navArea = r.removeFromLeft (getWidth() < 600 ? 112 : 150);
     {
-        auto t = tabsArea;
-        allTab.setBounds (t.removeFromTop (30));
-        t.removeFromTop (4);
-        for (auto* b : groupTabs)
-        {
-            b->setBounds (t.removeFromTop (30));
-            t.removeFromTop (4);
-        }
-        if (addGroupButton.isVisible())
-            addGroupButton.setBounds (t.removeFromTop (26));
-        auto bottom = tabsArea;
+        auto t = navArea;
+        channelsButton.setBounds (t.removeFromTop (28));
+        groupsButton.setBounds (t.removeFromTop (28));
+        t.removeFromTop (10);
+        mixTargetLabel.setBounds (t.removeFromTop (16));
+        targetBox.setBounds (t.removeFromTop (26));
+        t.removeFromTop (12);
+
+        auto bottom = t;
         if (groupMenuButton.isVisible())
             groupMenuButton.setBounds (bottom.removeFromBottom (26));
         bottom.removeFromBottom (4);
         if (chooseButton.isVisible())
             chooseButton.setBounds (bottom.removeFromBottom (30));
+        if (groupsView)
+            t.setBottom (bottom.getBottom() - 6);
+
+        for (auto* tile : navTiles)
+        {
+            tile->setVisible (t.getHeight() >= 52);
+            tile->setBounds (t.removeFromTop (juce::jmin (64, juce::jmax (52, t.getHeight()))));
+            t.removeFromTop (6);
+        }
+        if (addGroupButton.isVisible())
+            addGroupButton.setBounds (t.removeFromTop (26));
     }
     r.removeFromLeft (8);
 

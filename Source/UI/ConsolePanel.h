@@ -64,6 +64,21 @@ private:
     juce::Rectangle<int> faderArea, muteArea;
 };
 
+// A tile in the WING Mix sidebar: a bank of channels or a virtual group, with a mini meter per
+// channel and its name. Click to show those strips.
+class NavTile : public juce::Button
+{
+public:
+    explicit NavTile (const juce::String& name) : juce::Button (name) {}
+    void setLevels (std::vector<float> levelsDb);
+    void setSelected (bool);
+    void paintButton (juce::Graphics&, bool highlighted, bool down) override;
+
+private:
+    std::vector<float> levels; // dB, with meter ballistics
+    bool selected = false;
+};
+
 // The WING mix for the stream: the console channels that feed the stream bus, read from the
 // WING over the network (who is talking, what is on the stream, what is muted or turned down).
 // While connected (and not locked), the sends and the stream bus fader and mute can be changed here.
@@ -91,9 +106,11 @@ private:
     juce::String statusText() const;
     bool showsSource (int index) const;
 
-    // Virtual groups.
-    void rebuildTabs();
-    void selectTab (int group); // -1 = All
+    // Sidebar: banks of channels, or virtual groups.
+    void setGroupsView (bool);
+    void rebuildNav();
+    void selectNav (int index); // bank or group number in the current view
+    std::vector<int> sourcesOf (int navIndex) const;
     void saveGroups();
     void setChoosing (bool);
     void showGroupMenu();
@@ -107,15 +124,14 @@ private:
 
     juce::TextButton connectButton { "Connect..." };
     juce::ComboBox targetBox;
-    Toggle allToggle { "All channels" };
-
     wing::ChannelGroups groups;
-    int currentGroup = -1;
-    bool choosing = false;
-    juce::TextButton allTab { "All" }, addGroupButton { "+ New group" }, chooseButton { "Choose channels" },
-        groupMenuButton { "Rename / delete" };
-    juce::OwnedArray<juce::TextButton> groupTabs;
-    juce::Rectangle<int> tabsArea;
+    bool groupsView = false, choosing = false;
+    int currentBank = 0, currentGroup = -1;
+    juce::TextButton channelsButton { "Channels" }, groupsButton { "Virtual Groups" };
+    juce::Label mixTargetLabel { {}, "Mix Target" };
+    juce::TextButton addGroupButton { "+ New group" }, chooseButton { "Choose channels" }, groupMenuButton { "Rename / delete" };
+    juce::OwnedArray<NavTile> navTiles;
+    juce::Rectangle<int> navArea;
     MixTile mixTile;
     juce::OwnedArray<SourceTile> tiles;
     juce::Component tileContainer;
