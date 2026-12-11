@@ -8,6 +8,7 @@
 #include "Console/WingSimulator.h"
 #include "Engine/MonitorFeed.h"
 #include "Engine/AutoRecord.h"
+#include "Console/ChannelGroups.h"
 #include <juce_audio_utils/juce_audio_utils.h>
 #include <cstdio>
 
@@ -1013,6 +1014,27 @@ void testAutoRecord()
     run (2090000, 2095000, -20.0f);
     check (starts > before && recording, "auto record: re-arms after a quiet minute", starts - before);
 }
+
+//==============================================================================
+void testChannelGroups()
+{
+    auto g = sr::wing::ChannelGroups::defaults();
+    check (g.groups.size() == 2 && g.groups[0].name == "Voices", "groups: Voices and Instruments to start with", (double) g.groups.size());
+    g.toggle (0, 0);
+    g.toggle (0, 2);
+    g.toggle (1, 7);
+    g.toggle (1, sr::wing::numChannels); // aux 1
+    g.toggle (0, 2);                     // taken out again
+    g.groups.push_back ({ sr::wing::ChannelGroups::cleanName ("Band | Keys=1"), {} });
+    const auto text = g.toString();
+    const auto back = sr::wing::ChannelGroups::fromString (text);
+    check (back.groups.size() == 3 && back.contains (0, 0) && ! back.contains (0, 2) && back.contains (1, 7)
+               && back.contains (1, sr::wing::numChannels),
+           "groups: members survive saving and loading", (double) back.groups.size());
+    check (back.groups[2].name == "Band  Keys1", "groups: names can't break the saved format", 0);
+    check (sr::wing::ChannelGroups::fromString ("Voices=1,x,999,-3").groups[0].members.size() == 1,
+           "groups: bad entries in the saved text are ignored", 0);
+}
 } // namespace
 
 int main()
@@ -1030,6 +1052,7 @@ int main()
     testRecorder();
     testMonitorFeed();
     testAutoRecord();
+    testChannelGroups();
     testWingProtocol();
     testWingClient();
     std::printf ("\n%s (%d failure%s)\n", failures == 0 ? "ALL PASSED" : "FAILED", failures, failures == 1 ? "" : "s");

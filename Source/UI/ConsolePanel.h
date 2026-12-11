@@ -1,5 +1,6 @@
 #pragma once
 
+#include "Console/ChannelGroups.h"
 #include "Console/WingClient.h"
 #include "Widgets.h"
 
@@ -25,11 +26,15 @@ public:
     std::function<void (bool on)> onSendOn;
     std::function<void()> onLockedClick; // touched while editing isn't allowed
 
+    // Choosing channels for a group: a click adds or removes the strip instead of moving it.
+    void setGroupMode (bool choosing, bool member);
+    std::function<void()> onGroupToggle;
+
 private:
     wing::SourceState source;
     int index = 0;
     float meterDb = -100.0f;
-    bool editable = false, dragging = false;
+    bool editable = false, dragging = false, groupMode = false, groupMember = false;
     float dragStartDb = 0.0f;
     juce::Rectangle<int> faderArea, onArea;
 };
@@ -61,7 +66,8 @@ private:
 
 // The WING mix for the stream: the console channels that feed the stream bus, read from the
 // WING over the network (who is talking, what is on the stream, what is muted or turned down).
-// With Edit sends on, the sends and the stream bus fader and mute can be changed from here.
+// While connected (and not locked), the sends and the stream bus fader and mute can be changed here.
+// Tabs on the left show virtual groups of channels ("Voices", "Instruments", ...) chosen by hand.
 class ConsolePanel : public juce::Component, private juce::Timer
 {
 public:
@@ -85,6 +91,14 @@ private:
     juce::String statusText() const;
     bool showsSource (int index) const;
 
+    // Virtual groups.
+    void rebuildTabs();
+    void selectTab (int group); // -1 = All
+    void saveGroups();
+    void setChoosing (bool);
+    void showGroupMenu();
+    void addGroup();
+
     wing::WingClient& client;
     juce::PropertiesFile& settings;
     wing::ConsoleState state;
@@ -93,7 +107,15 @@ private:
 
     juce::TextButton connectButton { "Connect..." };
     juce::ComboBox targetBox;
-    Toggle allToggle { "All channels" }, editToggle { "Edit sends" };
+    Toggle allToggle { "All channels" };
+
+    wing::ChannelGroups groups;
+    int currentGroup = -1;
+    bool choosing = false;
+    juce::TextButton allTab { "All" }, addGroupButton { "+ New group" }, chooseButton { "Choose channels" },
+        groupMenuButton { "Rename / delete" };
+    juce::OwnedArray<juce::TextButton> groupTabs;
+    juce::Rectangle<int> tabsArea;
     MixTile mixTile;
     juce::OwnedArray<SourceTile> tiles;
     juce::Component tileContainer;

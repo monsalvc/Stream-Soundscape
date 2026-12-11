@@ -23,11 +23,11 @@ MainComponent::MainComponent (RackProcessor& r, juce::AudioDeviceManager& dm, ju
 
     logo = juce::ImageCache::getFromMemory (BinaryData::icon_png, BinaryData::icon_pngSize);
     title.setText ("StreamRack", juce::dontSendNotification);
-    title.setFont (juce::FontOptions (18.0f, juce::Font::bold));
+    title.setFont (juce::FontOptions (16.0f, juce::Font::bold));
     addAndMakeVisible (title);
 
     status.setColour (juce::Label::textColourId, colours::dim);
-    status.setFont (juce::FontOptions (12.0f));
+    status.setFont (juce::FontOptions (11.0f));
     addAndMakeVisible (status);
 
     // Monitor: the same finished mix on this Mac's speakers or headphones. Separate from the main

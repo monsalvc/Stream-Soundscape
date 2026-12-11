@@ -197,6 +197,38 @@ void SourceTile::paint (juce::Graphics& g)
     content.removeFromRight (1);
     faderArea = content;
     drawFader (g, content, source.sendLevel, colour, inMix, content.getHeight() > 90 && content.getWidth() >= 50);
+
+    // Choosing channels for a group: members get an orange frame and a tick, the rest are dimmed.
+    if (groupMode)
+    {
+        auto all = getLocalBounds().reduced (2, 0).toFloat();
+        if (groupMember)
+        {
+            g.setColour (colours::accent);
+            g.drawRoundedRectangle (all.reduced (1.0f), 5.0f, 3.0f);
+        }
+        else
+        {
+            g.setColour (colours::background.withAlpha (0.55f));
+            g.fillRoundedRectangle (all, 5.0f);
+        }
+        auto badge = all.removeFromTop (all.getHeight() * 0.5f).withSizeKeepingCentre (30.0f, 30.0f);
+        g.setColour (groupMember ? colours::accent : colours::panelRaised);
+        g.fillEllipse (badge);
+        g.setColour (groupMember ? colours::onAccent : colours::text);
+        g.setFont (juce::FontOptions (18.0f, juce::Font::bold));
+        g.drawText (groupMember ? juce::String (juce::CharPointer_UTF8 ("\xe2\x9c\x93")) : juce::String ("+"), badge,
+                    juce::Justification::centred);
+    }
+}
+
+void SourceTile::setGroupMode (bool shouldChoose, bool member)
+{
+    if (groupMode == shouldChoose && groupMember == member)
+        return;
+    groupMode = shouldChoose;
+    groupMember = member;
+    repaint();
 }
 
 void SourceTile::setEditable (bool shouldEdit)
@@ -207,6 +239,12 @@ void SourceTile::setEditable (bool shouldEdit)
 
 void SourceTile::mouseDown (const juce::MouseEvent& e)
 {
+    if (groupMode)
+    {
+        if (onGroupToggle)
+            onGroupToggle();
+        return;
+    }
     if (! editable)
     {
         if (onLockedClick && (faderArea.contains (e.getPosition()) || onArea.contains (e.getPosition())))
@@ -362,18 +400,27 @@ ConsolePanel::ConsolePanel (wing::WingClient& c, juce::PropertiesFile& s) : clie
     };
     addAndMakeVisible (allToggle);
 
-    // Changing the console from here is off until someone turns it on (every launch).
-    editToggle.setTooltip ("Allow moving the stream sends and the stream bus fader and mute from here. "
-                           "Channel faders and mutes stay on the console.");
-    editToggle.onClick = [this] { updateEditable(); };
-    addAndMakeVisible (editToggle);
+    // Virtual groups: tabs on the left.
+    groups = settings.containsKey ("wingGroups") ? wing::ChannelGroups::fromString (settings.getValue ("wingGroups"))
+                                                 : wing::ChannelGroups::defaults();
+    allTab.setTooltip ("Every channel");
+    allTab.onClick = [this] { selectTab (-1); };
+    addAndMakeVisible (allTab);
+    addGroupButton.setTooltip ("Make a new group, then choose its channels");
+    addGroupButton.onClick = [this] { addGroup(); };
+    addAndMakeVisible (addGroupButton);
+    chooseButton.setTooltip ("Click strips to add them to this group or take them out");
+    chooseButton.onClick = [this] { setChoosing (! choosing); };
+    addChildComponent (chooseButton);
+    groupMenuButton.onClick = [this] { showGroupMenu(); };
+    addChildComponent (groupMenuButton);
 
     mixTile.onFader = [this] (float db) { client.setTargetFader (db); };
     mixTile.onMute = [this] (bool mute) { client.setTargetMute (mute); };
     mixTile.onLockedClick = [this] { showLockedReason(); };
 
     lockedNote.setJustificationType (juce::Justification::centred);
-    lockedNote.setFont (juce::FontOptions (14.0f, juce::Font::bold));
+    lockedNote.setFont (juce::FontOptions (12.5f, juce::Font::bold));
     lockedNote.setColour (juce::Label::backgroundColourId, colours::amber);
     lockedNote.setColour (juce::Label::textColourId, colours::onAccent);
     addChildComponent (lockedNote);
@@ -384,6 +431,12 @@ ConsolePanel::ConsolePanel (wing::WingClient& c, juce::PropertiesFile& s) : clie
         tile->onSendLevel = [this, i] (float db) { client.setSendLevel (i, db); };
         tile->onSendOn = [this, i] (bool on) { client.setSendOn (i, on); };
         tile->onLockedClick = [this] { showLockedReason(); };
+        tile->onGroupToggle = [this, i]
+        {
+            groups.toggle (currentGroup, i);
+            saveGroups();
+            tiles[i]->setGroupMode (true, groups.contains (currentGroup, i));
+        };
         tileContainer.addChildComponent (tile);
     }
     shown.assign ((size_t) wing::numSources, false);
@@ -393,6 +446,8 @@ ConsolePanel::ConsolePanel (wing::WingClient& c, juce::PropertiesFile& s) : clie
 
     client.setTarget (wing::Target::fromString (settings.getValue ("wingTarget", "bus1")));
     refreshTargets();
+    rebuildTabs();
+    selectTab (settings.getIntValue ("wingGroupTab", -1));
     startTimerHz (20);
 }
 
@@ -406,15 +461,17 @@ void ConsolePanel::setLocked (bool shouldLock)
     locked = shouldLock;
     connectButton.setEnabled (! locked);
     targetBox.setEnabled (! locked);
-    editToggle.setEnabled (! locked);
     if (locked)
-        editToggle.setToggleState (false, juce::dontSendNotification);
+        setChoosing (false);
+    addGroupButton.setVisible (! locked);
+    selectTab (currentGroup); // refreshes the group buttons
     updateEditable();
 }
 
 void ConsolePanel::updateEditable()
 {
-    const bool edit = editToggle.getToggleState() && ! locked && state.status == wing::ConsoleState::Status::Connected;
+    // Everything in the WING Mix can be changed while connected; only Lock mode stops it.
+    const bool edit = ! locked && ! choosing && state.status == wing::ConsoleState::Status::Connected;
     for (auto* t : tiles)
         t->setEditable (edit);
     mixTile.setEditable (edit);
@@ -427,8 +484,6 @@ juce::String ConsolePanel::lockedReason() const
         return "Faders are locked: StreamRack is in Lock mode. Unlock with the PIN first.";
     if (state.status != Status::Connected)
         return "Faders are locked: the WING isn't answering right now (" + statusText() + ").";
-    if (! editToggle.getToggleState())
-        return "Faders are locked: turn on Edit sends (top right) to move them.";
     return {};
 }
 
@@ -443,6 +498,127 @@ void ConsolePanel::showLockedReason()
     lockedNoteUntil = juce::Time::getMillisecondCounter() + 5000;
 }
 
+void ConsolePanel::rebuildTabs()
+{
+    groupTabs.clear();
+    for (int g = 0; g < (int) groups.groups.size(); ++g)
+    {
+        auto* b = groupTabs.add (new juce::TextButton (groups.groups[(size_t) g].name));
+        b->setClickingTogglesState (false);
+        b->onClick = [this, g] { selectTab (g); };
+        addAndMakeVisible (b);
+    }
+    resized();
+}
+
+void ConsolePanel::selectTab (int group)
+{
+    if (! juce::isPositiveAndBelow (group, (int) groups.groups.size()))
+        group = -1;
+    if (group != currentGroup)
+        setChoosing (false);
+    currentGroup = group;
+    settings.setValue ("wingGroupTab", currentGroup);
+
+    const auto paintTab = [] (juce::TextButton& b, bool selected)
+    {
+        b.setColour (juce::TextButton::buttonColourId, selected ? colours::accent : colours::panelRaised);
+        b.setColour (juce::TextButton::textColourOffId, selected ? colours::onAccent : colours::text);
+    };
+    paintTab (allTab, currentGroup < 0);
+    for (int g = 0; g < groupTabs.size(); ++g)
+        paintTab (*groupTabs[g], g == currentGroup);
+
+    chooseButton.setVisible (currentGroup >= 0 && ! locked);
+    groupMenuButton.setVisible (currentGroup >= 0 && ! locked);
+    resized();
+}
+
+void ConsolePanel::saveGroups()
+{
+    settings.setValue ("wingGroups", groups.toString());
+}
+
+void ConsolePanel::setChoosing (bool shouldChoose)
+{
+    choosing = shouldChoose && currentGroup >= 0 && ! locked;
+    chooseButton.setButtonText (choosing ? "Done" : "Choose channels");
+    chooseButton.setColour (juce::TextButton::buttonColourId, choosing ? colours::accent : colours::panelRaised);
+    chooseButton.setColour (juce::TextButton::textColourOffId, choosing ? colours::onAccent : colours::text);
+    for (int i = 0; i < tiles.size(); ++i)
+        tiles[i]->setGroupMode (choosing, groups.contains (currentGroup, i));
+    updateEditable();
+    resized();
+}
+
+void ConsolePanel::addGroup()
+{
+    auto* window = new juce::AlertWindow ("New group", "Name the group, e.g. Band, Choir or Speakers.", juce::MessageBoxIconType::NoIcon, this);
+    window->addTextEditor ("name", {});
+    window->addButton ("Create", 1, juce::KeyPress (juce::KeyPress::returnKey));
+    window->addButton ("Cancel", 0, juce::KeyPress (juce::KeyPress::escapeKey));
+    juce::Component::SafePointer<juce::AlertWindow> safeWindow (window);
+    juce::Component::SafePointer<ConsolePanel> safeThis (this);
+    window->enterModalState (true, juce::ModalCallbackFunction::create ([safeWindow, safeThis] (int result)
+    {
+        if (result != 1 || safeWindow == nullptr || safeThis == nullptr)
+            return;
+        const auto name = wing::ChannelGroups::cleanName (safeWindow->getTextEditorContents ("name"));
+        if (name.isEmpty())
+            return;
+        auto& self = *safeThis;
+        self.groups.groups.push_back ({ name, {} });
+        self.saveGroups();
+        self.rebuildTabs();
+        self.selectTab ((int) self.groups.groups.size() - 1);
+        self.setChoosing (true); // go straight to picking its channels
+    }), true);
+}
+
+void ConsolePanel::showGroupMenu()
+{
+    if (currentGroup < 0)
+        return;
+    juce::PopupMenu menu;
+    menu.addItem (1, "Rename " + groups.groups[(size_t) currentGroup].name + "...");
+    menu.addItem (2, "Delete " + groups.groups[(size_t) currentGroup].name);
+    juce::Component::SafePointer<ConsolePanel> safeThis (this);
+    menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&groupMenuButton), [safeThis] (int result)
+    {
+        if (safeThis == nullptr || safeThis->currentGroup < 0)
+            return;
+        auto& self = *safeThis;
+        const int g = self.currentGroup;
+        if (result == 2)
+        {
+            self.groups.groups.erase (self.groups.groups.begin() + g);
+            self.saveGroups();
+            self.rebuildTabs();
+            self.selectTab (-1);
+        }
+        else if (result == 1)
+        {
+            auto* window = new juce::AlertWindow ("Rename group", {}, juce::MessageBoxIconType::NoIcon, &self);
+            window->addTextEditor ("name", self.groups.groups[(size_t) g].name);
+            window->addButton ("Rename", 1, juce::KeyPress (juce::KeyPress::returnKey));
+            window->addButton ("Cancel", 0, juce::KeyPress (juce::KeyPress::escapeKey));
+            juce::Component::SafePointer<juce::AlertWindow> safeWindow (window);
+            window->enterModalState (true, juce::ModalCallbackFunction::create ([safeWindow, safeThis, g] (int r)
+            {
+                if (r != 1 || safeWindow == nullptr || safeThis == nullptr)
+                    return;
+                const auto name = wing::ChannelGroups::cleanName (safeWindow->getTextEditorContents ("name"));
+                if (name.isEmpty() || ! juce::isPositiveAndBelow (g, (int) safeThis->groups.groups.size()))
+                    return;
+                safeThis->groups.groups[(size_t) g].name = name;
+                safeThis->saveGroups();
+                safeThis->rebuildTabs();
+                safeThis->selectTab (g);
+            }), true);
+        }
+    });
+}
+
 bool ConsolePanel::showsSource (int i) const
 {
     const auto& s = state.sources[(size_t) i];
@@ -450,7 +626,10 @@ bool ConsolePanel::showsSource (int i) const
         return false;
     // Named channels always (so a send switched off here can be switched back on), plus anything
     // sent to the stream; All channels adds the unnamed rest.
-    return allToggle.getToggleState() || s.name.isNotEmpty() || (s.sendOn && s.sendLevel > -90.0f);
+    const bool listed = allToggle.getToggleState() || s.name.isNotEmpty() || (s.sendOn && s.sendLevel > -90.0f);
+    if (currentGroup < 0 || choosing)
+        return listed; // choosing: every channel, so any can be added
+    return groups.contains (currentGroup, i);
 }
 
 void ConsolePanel::refreshTargets()
@@ -566,7 +745,7 @@ void ConsolePanel::paint (juce::Graphics& g)
     g.fillEllipse (s.removeFromLeft (12).withSizeKeepingCentre (9, 9).toFloat());
     s.removeFromLeft (6);
     g.setColour (colours::text);
-    g.setFont (juce::FontOptions (13.0f, juce::Font::bold));
+    g.setFont (juce::FontOptions (11.5f, juce::Font::bold));
     g.drawFittedText (statusText(), s, juce::Justification::centredLeft, 1);
 
     if (hintArea.isEmpty())
@@ -576,7 +755,7 @@ void ConsolePanel::paint (juce::Graphics& g)
     if (state.status == Status::Off)
         hint = "Click Connect... to find the WING on the network. The console and this Mac need to be on the same "
                "network (the WING's Ethernet port, by cable or through a Wi-Fi router). StreamRack only changes "
-               "the stream sends, and only after you turn on Edit sends.";
+               "the stream sends and the stream bus, never the house mix.";
     else if (state.status == Status::NoReply)
         hint = "Check the network cable and the WING's IP address (on the WING: Setup > Network). If macOS asked "
                "whether StreamRack may find devices on your local network, it needs Allow (System Settings > "
@@ -584,14 +763,17 @@ void ConsolePanel::paint (juce::Graphics& g)
     else if (state.status == Status::Connected)
     {
         const bool any = std::any_of (shown.begin(), shown.end(), [] (bool b) { return b; });
-        if (! any)
+        if (! any && currentGroup >= 0 && ! choosing)
+            hint = "No channels in " + groups.groups[(size_t) currentGroup].name
+                   + " yet. Click Choose channels (bottom left), then click the strips that belong in it.";
+        else if (! any)
             hint = "No named channels and nothing sent to " + state.target.label()
                    + " yet. Pick the bus that feeds the stream above, or turn on All channels.";
     }
     if (hint.isNotEmpty())
     {
         g.setColour (colours::dim);
-        g.setFont (juce::FontOptions (13.0f));
+        g.setFont (juce::FontOptions (11.5f));
         g.drawFittedText (hint, hintArea.reduced (8), juce::Justification::topLeft, 4);
     }
 }
@@ -611,8 +793,6 @@ void ConsolePanel::resized()
         r.removeFromTop (6);
         header = r.removeFromTop (28);
     }
-    editToggle.setBounds (header.removeFromRight (96));
-    header.removeFromRight (6);
     allToggle.setBounds (header.removeFromRight (110));
     header.removeFromRight (6);
     targetBox.setBounds (header.removeFromRight (juce::jmin (220, header.getWidth() / 2)));
@@ -622,6 +802,28 @@ void ConsolePanel::resized()
         statusArea = header;
     }
     r.removeFromTop (12);
+
+    // Group tabs down the left.
+    tabsArea = r.removeFromLeft (getWidth() < 600 ? 100 : 128);
+    {
+        auto t = tabsArea;
+        allTab.setBounds (t.removeFromTop (30));
+        t.removeFromTop (4);
+        for (auto* b : groupTabs)
+        {
+            b->setBounds (t.removeFromTop (30));
+            t.removeFromTop (4);
+        }
+        if (addGroupButton.isVisible())
+            addGroupButton.setBounds (t.removeFromTop (26));
+        auto bottom = tabsArea;
+        if (groupMenuButton.isVisible())
+            groupMenuButton.setBounds (bottom.removeFromBottom (26));
+        bottom.removeFromBottom (4);
+        if (chooseButton.isVisible())
+            chooseButton.setBounds (bottom.removeFromBottom (30));
+    }
+    r.removeFromLeft (8);
 
     const bool connected = state.status == wing::ConsoleState::Status::Connected;
     hintArea = connected ? r.removeFromBottom (0) : r.removeFromTop (90);
@@ -758,7 +960,7 @@ void ConnectPanel::paint (juce::Graphics& g)
 {
     g.fillAll (colours::panel);
     g.setColour (colours::dim);
-    g.setFont (juce::FontOptions (13.0f));
+    g.setFont (juce::FontOptions (11.5f));
     auto r = getLocalBounds().reduced (16);
     g.drawFittedText ("StreamRack reads the channel names, sends and meters from the WING over the network "
                       "(it never changes anything on the console).",

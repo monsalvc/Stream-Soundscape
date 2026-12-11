@@ -45,7 +45,7 @@ void PairButton::paintButton (juce::Graphics& g, bool highlighted, bool down)
     }
 
     g.setColour (selected ? colours::onAccent : colours::text);
-    g.setFont (juce::FontOptions (13.0f, juce::Font::bold));
+    g.setFont (juce::FontOptions (11.5f, juce::Font::bold));
     g.drawFittedText (getButtonText(), r.toNearestInt().withTrimmedRight (8), juce::Justification::centredLeft, 1);
 }
 
@@ -253,7 +253,7 @@ void BusPanel::paint (juce::Graphics& g)
         s.removeFromLeft (6);
         if (useDanteButton.isVisible())
             s.removeFromRight (useDanteButton.getWidth() + 8);
-        g.setFont (juce::FontOptions (12.5f, juce::Font::bold));
+        g.setFont (juce::FontOptions (11.0f, juce::Font::bold));
         g.setColour (colours::text);
         const auto device = deviceName.isNotEmpty() ? deviceName : juce::String ("no audio device");
         juce::String text = "From: " + device;
@@ -271,16 +271,16 @@ void BusPanel::paint (juce::Graphics& g)
         auto a = inputLabelArea;
         const bool roomy = a.getHeight() >= 68;
         g.setColour (colours::dim);
-        g.setFont (juce::FontOptions (12.0f));
+        g.setFont (juce::FontOptions (11.0f));
         if (roomy)
             g.drawText ("Peak", a.removeFromTop (18), juce::Justification::centredLeft);
         const bool hot = inPeakDb > -3.0f, silent = inPeakDb < -60.0f;
         g.setColour (hot ? colours::red : (silent ? colours::dim : colours::text));
-        g.setFont (juce::FontOptions (28.0f, juce::Font::bold));
+        g.setFont (juce::FontOptions (25.0f, juce::Font::bold));
         g.drawText (silent ? juce::String ("--") : juce::String (inPeakDb, 1), a.removeFromTop (34),
                     juce::Justification::centredLeft);
         g.setColour (colours::dim);
-        g.setFont (juce::FontOptions (12.0f));
+        g.setFont (juce::FontOptions (11.0f));
         if (fixButton.isVisible())
             g.setColour (colours::amber);
         g.drawFittedText (fixButton.isVisible() ? (silentSide == 1 ? "Only the left side has signal" : "Only the right side has signal")
@@ -293,7 +293,7 @@ void BusPanel::paint (juce::Graphics& g)
     if (picks.isEmpty() && ! picksArea.isEmpty())
     {
         g.setColour (colours::dim);
-        g.setFont (juce::FontOptions (12.0f));
+        g.setFont (juce::FontOptions (11.0f));
         g.drawFittedText ("Several buses on Dante? Click Name... to label each pair and get a one-click button for it.",
                           picksArea, juce::Justification::centredLeft, 2);
     }
@@ -304,11 +304,11 @@ void BusPanel::paint (juce::Graphics& g)
         const bool on = rack.state.getRawParameterValue (masterId ("levOn"))->load() > 0.5f;
         const float range = juce::jmax (1.0f, rack.state.getRawParameterValue (masterId ("levRange"))->load());
 
-        g.setFont (juce::FontOptions (30.0f, juce::Font::bold));
+        g.setFont (juce::FontOptions (27.0f, juce::Font::bold));
         g.setColour (! on ? colours::dim : (levelerGain >= 0 ? colours::green : colours::amber));
         g.drawText (on ? (levelerGain > 0.05f ? "+" : "") + juce::String (levelerGain, 1) + " dB" : juce::String ("Off"),
                     a.removeFromTop (38), juce::Justification::centredLeft);
-        g.setFont (juce::FontOptions (12.0f));
+        g.setFont (juce::FontOptions (11.0f));
         g.setColour (colours::dim);
         if (levelerArea.getHeight() >= 130)
             g.drawFittedText (! on ? "Turn it on in the LEVELER section"
@@ -329,7 +329,7 @@ void BusPanel::paint (juce::Graphics& g)
         g.setColour (colours::text.withAlpha (0.6f));
         g.fillRect (cx - 0.5f, bar.getY() - 3.0f, 1.0f, bar.getHeight() + 6.0f);
         g.setColour (colours::dim);
-        g.setFont (juce::FontOptions (11.0f));
+        g.setFont (juce::FontOptions (10.0f));
         auto labels = a.removeFromTop (16);
         g.drawText ("-" + juce::String (range, 0) + " dB", labels, juce::Justification::centredLeft);
         g.drawText ("+" + juce::String (range, 0) + " dB", labels, juce::Justification::centredRight);
@@ -344,7 +344,7 @@ void BusPanel::paint (juce::Graphics& g)
         const float arrow = 14.0f;
         const float chipW = ((float) a.getWidth() - arrow * (float) (steps.size() - 1)) / (float) steps.size();
         float x = (float) a.getX();
-        g.setFont (juce::FontOptions (12.0f, juce::Font::bold));
+        g.setFont (juce::FontOptions (11.0f, juce::Font::bold));
         for (int i = 0; i < steps.size(); ++i)
         {
             juce::Rectangle<float> chip (x, (float) a.getY(), chipW, (float) a.getHeight());

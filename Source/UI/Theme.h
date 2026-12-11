@@ -51,7 +51,17 @@ public:
 
     juce::Font getTextButtonFont (juce::TextButton&, int buttonHeight) override
     {
-        return juce::FontOptions (juce::jmin (13.0f, (float) buttonHeight * 0.55f), juce::Font::bold);
+        return juce::FontOptions (juce::jmin (12.0f, (float) buttonHeight * 0.5f), juce::Font::bold);
+    }
+
+    juce::Font getComboBoxFont (juce::ComboBox& box) override
+    {
+        return juce::FontOptions (juce::jmin (14.5f, (float) box.getHeight() * 0.75f));
+    }
+
+    juce::Font getPopupMenuFont() override
+    {
+        return juce::FontOptions (15.0f);
     }
 };
 
@@ -61,7 +71,7 @@ inline void drawSection (juce::Graphics& g, juce::Rectangle<int> area, const juc
     g.setColour (colours::panelRaised.withAlpha (0.5f));
     g.fillRoundedRectangle (area.toFloat(), 6.0f);
     g.setColour (colours::dim);
-    g.setFont (juce::FontOptions (11.0f, juce::Font::bold));
+    g.setFont (juce::FontOptions (10.0f, juce::Font::bold));
     g.drawText (title, area.removeFromTop (18).reduced (8, 0), juce::Justification::centredLeft);
 }
 } // namespace sr::ui

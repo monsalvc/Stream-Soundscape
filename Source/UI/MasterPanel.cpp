@@ -35,15 +35,15 @@ void LoudnessDisplay::paint (juce::Graphics& g)
 
     auto header = r.removeFromTop (16);
     g.setColour (colours::dim);
-    g.setFont (juce::FontOptions (11.0f, juce::Font::bold));
+    g.setFont (juce::FontOptions (10.0f, juce::Font::bold));
     g.drawText ("SHORT-TERM LOUDNESS", header, juce::Justification::centredLeft);
     g.drawText ("target " + juce::String (loudnessTarget, 0) + " LUFS", header, juce::Justification::centredRight);
 
     auto big = r.removeFromTop (52);
     g.setColour (colourFor (shortTerm));
-    g.setFont (juce::FontOptions (44.0f, juce::Font::bold));
+    g.setFont (juce::FontOptions (39.5f, juce::Font::bold));
     g.drawText (fmt (shortTerm), big.removeFromLeft (120), juce::Justification::centredLeft);
-    g.setFont (juce::FontOptions (14.0f));
+    g.setFont (juce::FontOptions (12.5f));
     g.setColour (colours::dim);
     g.drawText ("LUFS", big, juce::Justification::centredLeft);
 
@@ -60,7 +60,7 @@ void LoudnessDisplay::paint (juce::Graphics& g)
     r.removeFromTop (6);
     auto row = r.removeFromTop (20);
     const bool shortLabels = getWidth() < 280; // leave room for the RESET button
-    g.setFont (juce::FontOptions (13.0f));
+    g.setFont (juce::FontOptions (11.5f));
     g.setColour (colours::dim);
     g.drawText (shortLabels ? "Mom." : "Momentary", row.removeFromLeft (shortLabels ? 42 : 76), juce::Justification::centredLeft);
     g.setColour (colourFor (momentary));
@@ -359,7 +359,7 @@ void MasterPanel::paint (juce::Graphics& g)
     g.fillAll (colours::panel);
 
     // Gain readouts under the meters: leveler (+/-), bus compressor and limiter reduction.
-    g.setFont (juce::FontOptions (11.0f));
+    g.setFont (juce::FontOptions (10.0f));
     auto r = grArea;
     const auto item = [&] (const juce::String& label, float value, bool active)
     {

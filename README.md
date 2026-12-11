@@ -9,7 +9,7 @@ StreamRack does two separate jobs, one per view:
 ```
             ┌──────────── 1. WING MIX (network) ─────────────┐
 WING ─ Ethernet/Wi-Fi ─►  read names, sends, mutes, meters      │
-                          adjust stream sends (Edit sends)     │
+                          adjust stream sends                  │
             └──────── sets the balance of the stream bus ─────┘
                                     │
 WING ─ Dante (stream bus, 2 ch) ─► "Color" Mac (Dante Virtual Soundcard)
@@ -194,10 +194,15 @@ right.
   the stream. An amber outline means someone is talking or playing on a channel the stream can't
   hear: it's muted (**MUTE!**) or it's a post-fader send with the channel fader down. **OFF** under
   the fader means the send is switched off.
-- **Edit sends:** off every time StreamRack starts. Turn it on to drag a send fader (double-click
-  for 0 dB), switch a send **ON**/off, or move and mute the stream bus on the master strip. These
-  only change the stream: the channel faders and mutes that the house hears stay on the console
-  (their lights are display-only). Lock mode turns editing off.
+- **Changing the stream mix:** while the console is connected, drag a send fader (double-click for
+  0 dB), switch a send **ON**/off, or move and mute the stream bus on the master strip. These only
+  change the stream: the channel faders and mutes that the house hears stay on the console (their
+  lights are display-only). Lock mode makes the view look-only.
+- **Groups (tabs on the left):** **All** shows every channel; **Voices**, **Instruments** and any
+  group made with **+ New group** show only the channels you put in them. To fill a group, select its
+  tab, click **Choose channels**, click the strips that belong (a tick marks members; click again to
+  take one out), then **Done**. **Rename / delete** is under the tabs. Groups are saved on this Mac
+  and only change what's shown, never the console.
 - **Names:** StreamRack shows the name the WING's screen shows. If a channel has no name of its own,
   it shows the name of the input it's patched to. If names are still missing, **Connect... → Copy
   diagnostics** copies what the console has been answering, to send to whoever looks after

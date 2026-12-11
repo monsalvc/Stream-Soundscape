@@ -74,7 +74,7 @@ public:
 
         label.setText (caption, juce::dontSendNotification);
         label.setJustificationType (juce::Justification::centred);
-        label.setFont (juce::FontOptions (11.0f));
+        label.setFont (juce::FontOptions (10.0f));
         label.setColour (juce::Label::textColourId, colours::dim);
         addAndMakeVisible (label);
     }
