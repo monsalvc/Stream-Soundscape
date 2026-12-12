@@ -89,8 +89,8 @@ namespace
         if (scale)
         {
             for (const auto& [mark, label] : { std::pair { 10.0f, "+10" }, { 5.0f, "+5" }, { 0.0f, "0" }, { -5.0f, "-5" },
-                                               { -10.0f, "-10" }, { -20.0f, "-20" }, { -30.0f, "-30" }, { -40.0f, "-40" },
-                                               { -60.0f, "-60" }, { -144.0f, "-oo" } })
+                                               { -10.0f, "-10" }, { -15.0f, "-15" }, { -20.0f, "-20" }, { -30.0f, "-30" },
+                                               { -40.0f, "-40" }, { -50.0f, "-50" }, { -60.0f, "-60" }, { -144.0f, "-oo" } })
             {
                 // Unity (0 dB) stands out: brighter, bold, and a full-width line across the track.
                 const bool unity = juce::exactlyEqual (mark, 0.0f);
