@@ -358,6 +358,11 @@ void MasterPanel::paint (juce::Graphics& g)
 {
     g.fillAll (colours::panel);
 
+    // The master fader: StreamRack's final volume to the stream, before the limiter.
+    g.setColour (colours::dim);
+    g.setFont (juce::FontOptions (9.5f, juce::Font::bold));
+    g.drawText ("OUTPUT", outputLabelArea, juce::Justification::centred);
+
     // Gain readouts under the meters: leveler (+/-), bus compressor and limiter reduction.
     g.setFont (juce::FontOptions (10.0f));
     auto r = grArea;
@@ -386,6 +391,7 @@ void MasterPanel::resized()
         r.removeFromLeft (8);
 
         auto left = r.removeFromLeft (locked ? 140 : 96);
+        outputLabelArea = left.removeFromTop (16);
         auto meters = left.removeFromRight (26);
         meterL.setBounds (meters.removeFromLeft (12).withTrimmedBottom (22));
         meters.removeFromLeft (2);
@@ -411,6 +417,7 @@ void MasterPanel::resized()
 
     // Master fader and stereo meter on the left (centred when locked).
     auto left = locked ? r.withSizeKeepingCentre (140, r.getHeight()) : r.removeFromLeft (88);
+    outputLabelArea = left.removeFromTop (16);
     auto meters = left.removeFromRight (26);
     meterL.setBounds (meters.removeFromLeft (12).withTrimmedBottom (22));
     meters.removeFromLeft (2);

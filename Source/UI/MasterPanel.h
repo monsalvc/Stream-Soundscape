@@ -98,5 +98,6 @@ private:
     juce::Viewport viewport;
     MasterControls controls;
     juce::Rectangle<int> grArea;
+    juce::Rectangle<int> outputLabelArea; // "OUTPUT" over the master fader
 };
 } // namespace sr::ui
