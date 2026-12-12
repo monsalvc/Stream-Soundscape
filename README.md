@@ -38,7 +38,9 @@ and loudness) stay on screen in both.
   -16 LUFS, within +/-9 dB) so the stream stays even from worship to sermon to announcements, and
   when FOH rides a post-fader bus. It holds its gain through pauses instead of pumping up room noise.
 - **Master chain:** leveler, glue compressor, **four VST3/AU insert slots in order**, master fader and a
-  look-ahead brickwall limiter (default ceiling -1 dBFS).
+  look-ahead brickwall limiter (default ceiling -1 dBFS). Each loaded insert has a round **on/off**
+  (power) switch at its right end: green is on; off passes the sound through untouched and greys
+  the insert out. The setting is saved with scenes.
 - **Loudness meter** (ITU-R BS.1770 / EBU R128): momentary, short-term and integrated loudness
   against the -14 LUFS YouTube target. Green means on target, amber means quiet, red means hot.
 - **WING Mix:** the console channels feeding the stream bus, with who is talking, what is muted, and

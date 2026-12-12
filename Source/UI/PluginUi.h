@@ -21,11 +21,23 @@ private:
     JUCE_DECLARE_WEAK_REFERENCEABLE (PluginWindows)
 };
 
-// Button that shows the plugin in an insert slot and offers load/edit/bypass/remove.
+// Small round on/off switch (a power symbol): lit when on.
+class PowerButton : public juce::Button
+{
+public:
+    PowerButton() : juce::Button ("On/Off") { setClickingTogglesState (true); }
+    void paintButton (juce::Graphics&, bool highlighted, bool down) override;
+};
+
+// Button that shows the plugin in an insert slot and offers load/edit/bypass/remove,
+// with an on/off switch at its right end while a plugin is loaded.
 class SlotButton : public juce::TextButton
 {
 public:
     SlotButton (RackProcessor&, PluginWindows&);
+
+    void paintButton (juce::Graphics&, bool highlighted, bool down) override;
+    void resized() override;
 
     void setSlot (PluginSlot* newSlot);
     void setEmptyText (const juce::String& newText) { emptyText = newText; refresh(); }
@@ -40,5 +52,6 @@ private:
     PluginWindows& windows;
     PluginSlot* slot = nullptr;
     juce::String emptyText { "+ insert" };
+    PowerButton power;
 };
 } // namespace sr::ui
