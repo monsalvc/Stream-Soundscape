@@ -205,7 +205,7 @@ void SphereVisual::timerCallback()
         if (spawn[(size_t) b] >= 1.0f && ripples.size() < 220)
         {
             spawn[(size_t) b] = 0.0f;
-            ripples.push_back ({ b, 1.0f + 0.3f * e, 0.25f + e * 0.6f, 1.0f });
+            ripples.push_back ({ b, 1.0f + 0.55f * e, 0.15f + e * 1.0f, 1.0f });
         }
     }
     for (auto& r : ripples)
@@ -280,7 +280,7 @@ void SphereVisual::paint (juce::Graphics& g)
     {
         const float e = bands[(size_t) b];
         float nearness = 0.0f;
-        const auto path = ringPath (b, pulse * (1.0f + 0.3f * e), nearness);
+        const auto path = ringPath (b, pulse * (1.0f + 0.55f * e), nearness);
         const auto colour = colours::green.interpolatedWith (bandColour ((float) b / (float) (numBands - 1)), juce::jmin (1.0f, 0.3f + e));
         g.setColour (colour.withAlpha ((0.22f + e * 0.7f) * fadeIn));
         g.strokePath (path, juce::PathStrokeType (0.8f + e * 2.6f));
