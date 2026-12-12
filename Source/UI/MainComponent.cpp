@@ -540,6 +540,30 @@ void MainComponent::askForText (const juce::String& heading, const juce::String&
         if (result == 1 && safeWindow != nullptr)
             onOk (safeWindow->getTextEditorContents ("text"));
     }), true);
+
+    // Put the cursor in the field, so the PIN can be typed straight away (also when the window
+    // reopens after a wrong PIN).
+    juce::MessageManager::callAsync ([safeWindow]
+    {
+        if (safeWindow != nullptr)
+            if (auto* editor = safeWindow->getTextEditor ("text"))
+                editor->grabKeyboardFocus();
+    });
+}
+
+void MainComponent::askForUnlockPin (const juce::String& message)
+{
+    // A wrong PIN reopens the same window (empty) with a note, instead of a separate warning box.
+    juce::Component::SafePointer<MainComponent> safeThis (this);
+    askForText ("Unlock", message, true, [safeThis] (juce::String pin)
+    {
+        if (safeThis == nullptr)
+            return;
+        if (hashPin (pin.trim()) == safeThis->settings.getValue ("pinHash"))
+            safeThis->setLocked (false);
+        else
+            safeThis->askForUnlockPin ("That PIN didn't match. Try again.");
+    });
 }
 
 void MainComponent::lockClicked()
@@ -548,15 +572,7 @@ void MainComponent::lockClicked()
 
     if (locked)
     {
-        askForText ("Unlock", "Enter the engineer PIN", true, [safeThis] (juce::String pin)
-        {
-            if (safeThis == nullptr)
-                return;
-            if (hashPin (pin) == safeThis->settings.getValue ("pinHash"))
-                safeThis->setLocked (false);
-            else
-                juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon, "Unlock", "Wrong PIN.");
-        });
+        askForUnlockPin ("Enter the engineer PIN.");
         return;
     }
 

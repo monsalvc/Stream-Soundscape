@@ -50,6 +50,7 @@ private:
     juce::PopupMenu buildScenesMenu (const juce::Array<juce::File>&) const;
     void sceneChosen (int result, const juce::Array<juce::File>&);
     void lockClicked();
+    void askForUnlockPin (const juce::String& message);
     void recordClicked();
     void showRecordMenu();
     juce::PopupMenu buildRecordMenu() const;
