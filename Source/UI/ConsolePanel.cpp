@@ -81,26 +81,34 @@ namespace
     void drawFader (juce::Graphics& g, juce::Rectangle<int> area, float db, juce::Colour capLine, bool active, bool scale)
     {
         auto r = area.toFloat().reduced (0.0f, 8.0f); // room for half a cap at each end
-        const float trackX = r.getCentreX();
+        constexpr float labelW = 18.0f; // dB numbers down the left when there's a scale
+        const float trackX = scale ? r.getX() + labelW + (r.getWidth() - labelW) * 0.5f : r.getCentreX();
         g.setColour (colours::background);
         g.fillRoundedRectangle (trackX - 2.5f, r.getY() - 2.0f, 5.0f, r.getHeight() + 4.0f, 2.5f);
 
         if (scale)
         {
-            g.setFont (juce::FontOptions (8.5f));
-            for (const auto& [mark, label] : { std::pair { 10.0f, "10" }, { 0.0f, "0" }, { -10.0f, "10" }, { -20.0f, "20" },
-                                               { -40.0f, "40" }, { -144.0f, "oo" } })
+            for (const auto& [mark, label] : { std::pair { 10.0f, "+10" }, { 5.0f, "+5" }, { 0.0f, "0" }, { -5.0f, "-5" },
+                                               { -10.0f, "-10" }, { -20.0f, "-20" }, { -30.0f, "-30" }, { -40.0f, "-40" },
+                                               { -60.0f, "-60" }, { -144.0f, "-oo" } })
             {
+                // Unity (0 dB) stands out: brighter, bold, and a full-width line across the track.
+                const bool unity = juce::exactlyEqual (mark, 0.0f);
                 const float y = r.getBottom() - r.getHeight() * faderPosition (mark);
-                g.setColour (juce::exactlyEqual (mark, 0.0f) ? colours::text.withAlpha (0.7f) : colours::dim.withAlpha (0.6f));
-                g.drawHorizontalLine ((int) y, area.getX() + 14.0f, trackX - 7.0f);
-                g.drawText (label, juce::Rectangle<float> ((float) area.getX(), y - 5.0f, 13.0f, 10.0f), juce::Justification::centredRight);
+                g.setColour (unity ? colours::text : colours::dim.withAlpha (0.75f));
+                g.setFont (juce::FontOptions (unity ? 10.0f : 8.5f, unity ? juce::Font::bold : juce::Font::plain));
+                g.drawText (label, juce::Rectangle<float> ((float) area.getX(), y - 6.0f, labelW - 2.0f, 12.0f),
+                            juce::Justification::centredRight);
+                if (unity)
+                    g.drawHorizontalLine ((int) y, area.getX() + labelW, (float) area.getRight());
+                else
+                    g.drawHorizontalLine ((int) y, area.getX() + labelW, trackX - 6.0f);
             }
         }
 
         // Cap: a raised block with a line across the middle.
         const float y = r.getBottom() - r.getHeight() * faderPosition (db);
-        const float capW = juce::jlimit (16.0f, 26.0f, (float) area.getWidth() - 6.0f);
+        const float capW = juce::jlimit (16.0f, 26.0f, (float) area.getWidth() - (scale ? labelW + 6.0f : 6.0f));
         const juce::Rectangle<float> cap (trackX - capW * 0.5f, y - 7.0f, capW, 14.0f);
         juce::ColourGradient grad (juce::Colour (0xffd9e2e3), cap.getX(), cap.getY(), juce::Colour (0xff8c9c9b), cap.getX(), cap.getBottom(), false);
         g.setGradientFill (grad);
@@ -945,7 +953,7 @@ void ConsolePanel::resized()
 
     // Like a console: the channels feeding the stream in a row (scrolling sideways), the stream
     // bus as a master strip on the right.
-    mixTile.setBounds (r.removeFromRight (76));
+    mixTile.setBounds (r.removeFromRight (88));
     r.removeFromRight (6);
     lockedNote.setBounds (r.withHeight (32).reduced (40, 0).withY (r.getY() + 40));
     viewport.setBounds (r);
