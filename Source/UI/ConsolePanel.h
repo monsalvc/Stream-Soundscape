@@ -12,7 +12,7 @@ namespace sr::ui
 class SourceTile : public juce::Component
 {
 public:
-    static constexpr int width = 62, minHeight = 200;
+    static constexpr int width = 72, minHeight = 200;
 
     void update (const wing::SourceState&, int index);
     void setEditable (bool);
