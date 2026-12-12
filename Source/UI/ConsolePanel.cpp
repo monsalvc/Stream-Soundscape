@@ -89,7 +89,15 @@ namespace
 
         if (scale)
         {
-            // Only unity (0 dB) is marked, as on a console: bold, with a line right across the track.
+            // Tick marks at the WING's steps, without numbers.
+            g.setColour (colours::dim.withAlpha (0.6f));
+            for (float mark : { 10.0f, 5.0f, -5.0f, -10.0f, -20.0f, -30.0f, -40.0f, -50.0f, -60.0f, -144.0f })
+            {
+                const float y = r.getBottom() - r.getHeight() * faderPosition (mark);
+                g.drawHorizontalLine ((int) y, trackX - 11.0f, trackX - 4.0f);
+            }
+
+            // Only unity (0 dB) is numbered: bold, with a line right across the track.
             // The exact level is shown in numbers under the fader.
             const float y = r.getBottom() - r.getHeight() * faderPosition (0.0f);
             g.setColour (colours::text);
