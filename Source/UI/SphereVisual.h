@@ -6,10 +6,11 @@
 namespace sr::ui
 {
 // The hidden view behind the StreamRack logo: the stream's sound as a slowly turning sphere.
-// The sphere is the spectrum: lows at the bottom pole, highs at the top, each band in its own
-// colour. Where a band has energy the surface swells and throws sparks of its colour, and a strong
-// band is joined to its octave by an arc, so harmonics show up as links. The whole sphere breathes
-// with the stream's loudness. Click or press Esc to leave.
+// The sphere is made of rings, one per frequency band: lows at the bottom, highs at the top, each
+// in its own colour. A ring widens and brightens with its band's level, loud bands send out rings
+// that grow away from the sphere as they fade, and a strong band is joined to its octave by an arc,
+// so harmonics show up as links. The whole sphere breathes with the stream's loudness. Click or
+// press Esc to leave.
 class SphereVisual : public juce::Component, private juce::Timer
 {
 public:
@@ -36,11 +37,11 @@ private:
         Vec3 operator* (float k) const { return { x * k, y * k, z * k }; }
     };
 
-    struct Spark
+    // A ring that leaves the sphere at its band's height and grows outward as it fades.
+    struct Ripple
     {
-        Vec3 position, velocity;
-        juce::Colour colour;
-        float life = 1.0f, size = 2.0f;
+        int band = 0;
+        float scale = 1.0f, speed = 0.3f, life = 1.0f;
     };
 
     static constexpr int fftOrder = 11, fftSize = 1 << fftOrder, numBands = 48;
@@ -63,8 +64,8 @@ private:
     std::array<Vec3, numBands> bandDirs {};  // each band's spot on the sphere
     std::array<float, numBands> spawn {};
 
-    std::vector<Spark> sparks;
-    std::vector<Vec3> lattice;
+    std::vector<Ripple> ripples;
+    juce::Path ringPath (int band, float scale, float& nearness) const;
     float spin = 0.0f, breathe = 0.0f, energy = 0.0f, fadeIn = 0.0f, quietFor = 0.0f;
     bool demoSound = false; // STREAMRACK_DEMO_SOUND: a made-up signal, for previews without audio
     double demoPhase[4] {};

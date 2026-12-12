@@ -19,15 +19,6 @@ SphereVisual::SphereVisual()
 
     const float golden = juce::MathConstants<float>::pi * (3.0f - std::sqrt (5.0f));
 
-    // The sphere's dots: a Fibonacci sphere, evenly spread with no seams.
-    const int dots = 900;
-    for (int i = 0; i < dots; ++i)
-    {
-        const float y = 1.0f - 2.0f * ((float) i + 0.5f) / (float) dots;
-        const float r = std::sqrt (1.0f - y * y);
-        lattice.push_back ({ r * std::cos (golden * (float) i), y, r * std::sin (golden * (float) i) });
-    }
-
     // Bands spiral up from the bottom pole (lows) to the top (highs).
     for (int b = 0; b < numBands; ++b)
     {
@@ -39,7 +30,7 @@ SphereVisual::SphereVisual()
 
 void SphereVisual::start()
 {
-    sparks.clear();
+    ripples.clear();
     bands.fill (0.0f);
     fadeIn = 0.0f;
     if (onRunning)
@@ -172,6 +163,29 @@ juce::Point<float> SphereVisual::project (Vec3 p, float& depthScale) const
     return { (float) getWidth() * 0.5f + p.x * radius * depthScale, (float) getHeight() * 0.48f - p.y * radius * depthScale };
 }
 
+juce::Path SphereVisual::ringPath (int band, float scale, float& nearness) const
+{
+    // A horizontal circle at the band's height on the sphere, scaled outward by `scale`.
+    const float y = -1.0f + 2.0f * ((float) band + 0.5f) / (float) numBands;
+    const float radius = std::sqrt (juce::jmax (0.0f, 1.0f - y * y));
+    juce::Path path;
+    float frontZ = 0.0f;
+    for (int i = 0; i <= 72; ++i)
+    {
+        const float t = juce::MathConstants<float>::twoPi * (float) i / 72.0f;
+        const Vec3 p = rotate (Vec3 { radius * std::cos (t), y, radius * std::sin (t) } * scale);
+        float ds = 1.0f;
+        const auto pt = project (p, ds);
+        frontZ = juce::jmin (frontZ, p.z);
+        if (i == 0)
+            path.startNewSubPath (pt);
+        else
+            path.lineTo (pt);
+    }
+    nearness = juce::jlimit (0.0f, 1.0f, -frontZ);
+    return path;
+}
+
 void SphereVisual::timerCallback()
 {
     const float dt = 1.0f / 60.0f;
@@ -183,31 +197,23 @@ void SphereVisual::timerCallback()
     spin += dt * (0.1f + energy * 0.2f);
     breathe += dt * 1.6f;
 
-    // Sparks fly out of the bands that have energy, in the band's colour.
+    // Loud bands send out rings that grow away from the sphere.
     for (int b = 0; b < numBands; ++b)
     {
         const float e = bands[(size_t) b];
-        spawn[(size_t) b] += e * e * e * 1.3f;
-        while (spawn[(size_t) b] >= 1.0f && sparks.size() < 2000)
+        spawn[(size_t) b] += e * e * e * 0.16f;
+        if (spawn[(size_t) b] >= 1.0f && ripples.size() < 220)
         {
-            spawn[(size_t) b] -= 1.0f;
-            const auto dir = bandDirs[(size_t) b];
-            Vec3 jitter { random.nextFloat() - 0.5f, random.nextFloat() - 0.5f, random.nextFloat() - 0.5f };
-            Spark s;
-            s.position = dir * (1.0f + 0.3f * e);
-            s.velocity = (dir + jitter * 0.5f) * (0.3f + e * 0.9f + random.nextFloat() * 0.25f);
-            s.colour = bandColour ((float) b / (float) (numBands - 1));
-            s.size = 1.2f + e * 2.8f;
-            sparks.push_back (s);
+            spawn[(size_t) b] = 0.0f;
+            ripples.push_back ({ b, 1.0f + 0.3f * e, 0.25f + e * 0.6f, 1.0f });
         }
     }
-    for (auto& s : sparks)
+    for (auto& r : ripples)
     {
-        s.position = s.position + s.velocity * dt;
-        s.velocity = s.velocity * 0.985f;
-        s.life -= dt * 0.6f;
+        r.scale += r.speed * dt;
+        r.life -= dt * 0.55f;
     }
-    sparks.erase (std::remove_if (sparks.begin(), sparks.end(), [] (const Spark& s) { return s.life <= 0.0f; }), sparks.end());
+    ripples.erase (std::remove_if (ripples.begin(), ripples.end(), [] (const Ripple& r) { return r.life <= 0.0f; }), ripples.end());
     repaint();
 }
 
@@ -260,33 +266,24 @@ void SphereVisual::paint (juce::Graphics& g)
         g.strokePath (arc, juce::PathStrokeType (0.8f + strength * 1.8f));
     }
 
-    // The sphere: every dot pushed out by the energy of its band (its height), tinted by it.
-    for (const auto& dot : lattice)
+    // Rings that have left the sphere, growing and fading.
+    for (const auto& r : ripples)
     {
-        const float e = bandEnergyAt (dot.y);
-        const auto p = rotate (dot * (pulse * (1.0f + 0.3f * e)));
-        float ds = 1.0f;
-        const auto pt = project (p, ds);
-        const float near = juce::jlimit (0.0f, 1.0f, 0.5f - p.z * 0.5f);
-        const float size = (1.5f + near * 1.8f + e * 2.2f) * ds;
-        const auto tint = colours::green.interpolatedWith (bandColour ((dot.y + 1.0f) * 0.5f), juce::jmin (1.0f, 0.25f + e));
-        g.setColour (tint.withAlpha ((0.22f + near * 0.55f + e * 0.25f) * fadeIn));
-        g.fillEllipse (pt.x - size * 0.5f, pt.y - size * 0.5f, size, size);
+        float nearness = 0.0f;
+        const auto path = ringPath (r.band, pulse * r.scale, nearness);
+        g.setColour (bandColour ((float) r.band / (float) (numBands - 1)).withAlpha (juce::jlimit (0.0f, 1.0f, r.life) * 0.4f * fadeIn));
+        g.strokePath (path, juce::PathStrokeType (0.6f + r.life * 1.4f));
     }
 
-    // Sparks, far ones first.
-    std::vector<std::pair<float, const Spark*>> order;
-    order.reserve (sparks.size());
-    for (const auto& s : sparks)
-        order.emplace_back (rotate (s.position).z, &s);
-    std::sort (order.begin(), order.end(), [] (const auto& x, const auto& y) { return x.first > y.first; });
-    for (const auto& [z, s] : order)
+    // The sphere itself: one ring per band, wider and brighter as its level rises.
+    for (int b = 0; b < numBands; ++b)
     {
-        float ds = 1.0f;
-        const auto pt = project (rotate (s->position), ds);
-        const float size = s->size * ds * (0.6f + s->life * 0.6f);
-        g.setColour (s->colour.withAlpha (juce::jlimit (0.0f, 1.0f, s->life) * 0.9f * fadeIn));
-        g.fillEllipse (pt.x - size * 0.5f, pt.y - size * 0.5f, size, size);
+        const float e = bands[(size_t) b];
+        float nearness = 0.0f;
+        const auto path = ringPath (b, pulse * (1.0f + 0.3f * e), nearness);
+        const auto colour = colours::green.interpolatedWith (bandColour ((float) b / (float) (numBands - 1)), juce::jmin (1.0f, 0.3f + e));
+        g.setColour (colour.withAlpha ((0.22f + e * 0.7f) * fadeIn));
+        g.strokePath (path, juce::PathStrokeType (0.8f + e * 2.6f));
     }
 
     // Name the three strongest frequencies, where they face us.
