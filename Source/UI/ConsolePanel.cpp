@@ -245,7 +245,7 @@ void SourceTile::paint (juce::Graphics& g)
     drawMeterBar (g, meter.toFloat(), meterDb, feeds);
     content.removeFromRight (1);
     faderArea = content;
-    drawFader (g, content, source.sendLevel, colour, inMix, content.getHeight() > 90 && content.getWidth() >= 50);
+    drawFader (g, content, source.sendLevel, colour, inMix, content.getHeight() > 90 && content.getWidth() >= 40);
 
     // Choosing channels for a group: members get an orange frame and a tick, the rest are dimmed.
     if (groupMode)
@@ -451,13 +451,6 @@ void MixTile::mouseDoubleClick (const juce::MouseEvent& e)
 //==============================================================================
 ConsolePanel::ConsolePanel (wing::WingClient& c, juce::PropertiesFile& s) : client (c), settings (s)
 {
-    connectButton.onClick = [this]
-    {
-        if (onConnectClicked)
-            onConnectClicked();
-    };
-    addAndMakeVisible (connectButton);
-
     targetBox.setTooltip ("The WING bus (or main) that feeds the stream");
     targetBox.onChange = [this] { targetChosen(); };
     addAndMakeVisible (targetBox);
@@ -535,7 +528,6 @@ ConsolePanel::~ConsolePanel()
 void ConsolePanel::setLocked (bool shouldLock)
 {
     locked = shouldLock;
-    connectButton.setEnabled (! locked);
     targetBox.setEnabled (! locked);
     if (locked)
         setChoosing (false);
@@ -934,7 +926,7 @@ void ConsolePanel::paint (juce::Graphics& g)
 
     juce::String hint;
     if (state.status == Status::Off)
-        hint = "Click Connect... to find the WING on the network. The console and this Mac need to be on the same "
+        hint = "Choose Audio > Connect to WING... to find the WING on the network. The console and this Mac need to be on the same "
                "network (the WING's Ethernet port, by cable or through a Wi-Fi router). StreamRack only changes "
                "the stream sends and the stream bus, never the house mix.";
     else if (state.status == Status::NoReply)
@@ -967,8 +959,6 @@ void ConsolePanel::resized()
     // Header: status, then the controls (on their own row when the window is narrow).
     auto header = r.removeFromTop (28);
     const bool twoRows = getWidth() < 640;
-    connectButton.setBounds (header.removeFromRight (100));
-    header.removeFromRight (6);
     if (twoRows)
     {
         statusArea = header;

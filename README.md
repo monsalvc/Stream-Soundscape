@@ -186,7 +186,7 @@ right.
 
 - **Connect:** the color Mac must reach the WING's own **Ethernet port** (on the back of the console,
   not the Dante card's ports), by cable or through a Wi-Fi router the WING is plugged into (not a
-  guest network). Click **Connect... → Search the network**, or type the WING's IP address (on the
+  guest network). Choose **Audio → Connect to WING... → Search the network**, or type the WING's IP address (on the
   WING: **Setup → Network**). macOS will ask whether StreamRack may find devices on the local
   network: click **Allow** (it can be changed later in System Settings → Privacy & Security → Local
   Network). StreamRack reconnects to the same console when it starts.
@@ -208,7 +208,7 @@ right.
   out), then **Done**. **Rename / delete** is under it. Groups are saved on this Mac straight away and
   only change what's shown, never the console.
 - **Names:** StreamRack shows the name the WING's screen shows. If a channel has no name of its own,
-  it shows the name of the input it's patched to. If names are still missing, **Connect... → Copy
+  it shows the name of the input it's patched to. If names are still missing, **Audio → Connect to WING... → Copy
   diagnostics** copies what the console has been answering, to send to whoever looks after
   StreamRack.
 - **Demo console:** a pretend WING on the same Mac (in the Connect dialog) for learning the screen

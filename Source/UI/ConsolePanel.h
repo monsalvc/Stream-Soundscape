@@ -12,7 +12,7 @@ namespace sr::ui
 class SourceTile : public juce::Component
 {
 public:
-    static constexpr int width = 80, minHeight = 200;
+    static constexpr int width = 62, minHeight = 200;
 
     void update (const wing::SourceState&, int index);
     void setEditable (bool);
@@ -91,7 +91,6 @@ public:
     ConsolePanel (wing::WingClient&, juce::PropertiesFile&);
     ~ConsolePanel() override;
 
-    std::function<void()> onConnectClicked;
     void setLocked (bool);
 
     void paint (juce::Graphics&) override;
@@ -124,7 +123,6 @@ private:
     wing::ConsoleState::Status lastStatus = wing::ConsoleState::Status::Off;
     bool locked = false;
 
-    juce::TextButton connectButton { "Connect..." };
     juce::ComboBox targetBox;
     wing::ChannelGroups groups;
     bool groupsView = false, choosing = false;

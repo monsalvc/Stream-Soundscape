@@ -49,7 +49,11 @@ MainComponent::MainComponent (RackProcessor& r, juce::AudioDeviceManager& dm, ju
     autoRecord.setStopAfterSilenceMs ((int64_t) settings.getIntValue ("recordAutoStopMinutes", 5) * 60000);
     updateRecordButton();
 
-    audioButton.onClick = [this] { showAudioSettings(); };
+    audioButton.onClick = [this]
+    {
+        getMenuForIndex (0, {}).showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&audioButton),
+                                               [this] (int id) { if (id != 0) menuItemSelected (id, 0); });
+    };
     pluginsButton.onClick = [this] { showPluginScanner(); };
     scenesButton.onClick = [this] { showScenesMenu(); };
     lockButton.onClick = [this] { lockClicked(); };
@@ -81,7 +85,6 @@ MainComponent::MainComponent (RackProcessor& r, juce::AudioDeviceManager& dm, ju
 
     addChildComponent (busPanel);
     addAndMakeVisible (master);
-    consolePanel.onConnectClicked = [this] { showConnectDialog(); };
 
     // Hidden: click the logo for the mix as a sphere.
     sphere.pullAudio = [this] (float* dest, int max) { return rack.analyser.pull (dest, max); };
@@ -732,7 +735,10 @@ juce::PopupMenu MainComponent::getMenuForIndex (int topLevelMenuIndex, const juc
 {
     juce::PopupMenu menu;
     if (topLevelMenuIndex == 0)
+    {
         menu.addItem (1, "Audio Settings...", ! locked);
+        menu.addItem (2, "Connect to WING...", ! locked);
+    }
     else if (topLevelMenuIndex == 1)
         menu.addItem (1, "Scan and Manage Plugins...", ! locked);
     else if (topLevelMenuIndex == 2)
@@ -746,6 +752,8 @@ void MainComponent::menuItemSelected (int menuItemID, int topLevelMenuIndex)
 {
     if (topLevelMenuIndex == 0 && menuItemID == 1 && ! locked)
         showAudioSettings();
+    else if (topLevelMenuIndex == 0 && menuItemID == 2 && ! locked)
+        showConnectDialog();
     else if (topLevelMenuIndex == 1 && menuItemID == 1 && ! locked)
         showPluginScanner();
     else if (topLevelMenuIndex == 2)
