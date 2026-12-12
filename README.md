@@ -48,6 +48,12 @@ and loudness) stay on screen in both.
   the Mac's volume to set how loud. It's a separate output: the main output chosen in **Audio → Audio Settings...** (menu bar)
   keeps feeding the stream computer whether the monitor is on or off. It's off every time
   StreamRack starts.
+- **A/B (FX | DRY):** while the monitor is on, a switch appears next to the headphone button.
+  **FX** plays the stream as it goes out; **DRY** plays the bus as it comes in from the WING, with no
+  trim, leveler, compressor, inserts or limiter (the Channels choice, such as Left only, still
+  applies). It switches all the effects at once with a short crossfade. Only your listening changes:
+  the stream always gets FX. Expect DRY to sound quieter, since the leveler brings the stream up to
+  its loudness target. It goes back to FX each time the monitor is turned on.
 - **Recording:** **● Record** in the top bar saves the finished stream mix (exactly what goes to
   Wirecast) as a 24-bit WAV file, about 1 GB per hour, in `~/Music/StreamRack Recordings` (named by
   date and time). The round button turns red while recording (the status line shows the running time); clicking it again asks before stopping. The

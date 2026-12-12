@@ -82,6 +82,9 @@ public:
     // The same mix, for listening on a second device (the Mac's speakers or headphones).
     MonitorFeed monitor;
     AnalyserFeed analyser; // the mix for the spectrum view
+    // A/B for the monitor only: true plays the bus as it came in (after the Channels choice,
+    // before trim and every effect) instead of the finished mix. The stream is never affected.
+    std::atomic<bool> monitorDry { false };
     std::atomic<float> streamPeak { 0.0f }; // the finished mix, for automatic recording; reset after reading
 
     //==========================================================================
@@ -103,7 +106,8 @@ private:
     std::array<std::unique_ptr<PluginSlot>, numMasterSlots> masterSlots;
     std::unique_ptr<PluginSlot> reverbSlot;
 
-    juce::AudioBuffer<float> mix, send;
+    juce::AudioBuffer<float> mix, send, dry;
+    juce::SmoothedValue<float> dryBlend; // 0 = finished mix, 1 = dry; ramps so the A/B switch doesn't click
     std::array<const float*, maxInputs> inputPtrs {};
     juce::Reverb reverb;
     Compressor busComp;

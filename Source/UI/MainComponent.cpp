@@ -37,6 +37,13 @@ MainComponent::MainComponent (RackProcessor& r, juce::AudioDeviceManager& dm, ju
     rack.monitor.setGain (1.0f); // full level: the Mac's own volume sets how loud it is
     addAndMakeVisible (monitorButton);
 
+    // A/B: while monitoring, hear the bus as it comes in (no effects) or the finished mix.
+    // Only the monitor changes; the stream always gets the finished mix.
+    abButton.setTooltip ("Monitor A/B: FX is the stream as it goes out, DRY is the bus as it comes in with no effects. "
+                         "Only your listening changes; the stream always gets FX.");
+    abButton.onClick = [this] { rack.monitorDry = abButton.getToggleState(); };
+    addChildComponent (abButton); // shown while the monitor is on
+
     // Recording: the finished stream mix (and optionally the raw bus) to WAV files.
     recordButton.setTooltip ("Record the stream mix to a WAV file");
     recordButton.onClick = [this] { recordClicked(); };
@@ -191,6 +198,11 @@ void MainComponent::resized()
     bar.removeFromRight (narrowBar ? 4 : 8);
     monitorButton.setBounds (bar.removeFromRight (30).withSizeKeepingCentre (30, 30));
     bar.removeFromRight (narrowBar ? 4 : 10);
+    if (abButton.isVisible())
+    {
+        abButton.setBounds (bar.removeFromRight (70));
+        bar.removeFromRight (narrowBar ? 4 : 10);
+    }
 
     // Bus | WING Mix in the middle of the window (as near the middle as the space allows).
     const int busW = narrowBar ? 50 : 64, wingW = narrowBar ? 78 : 92, viewW = busW + wingW;
@@ -422,6 +434,11 @@ void MainComponent::monitorClicked()
                                                 "Couldn't open this Mac's speakers or headphones: " + monitorOutput.getError());
         return;
     }
+    // Each time monitoring starts it starts on FX, the stream as it goes out.
+    abButton.setToggleState (false, juce::dontSendNotification);
+    rack.monitorDry = false;
+    abButton.setVisible (monitorOutput.isOn());
+    resized();
     monitorButton.setTooltip (monitorOutput.isOn() ? "Monitoring on " + monitorOutput.getDeviceName() + ". Click to stop."
                                                    : "Listen to the stream mix (after color) on this Mac's speakers, or headphones when plugged in");
 }

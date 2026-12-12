@@ -363,6 +363,41 @@ void testBusMode()
     check (std::abs (rightPeak - 0.4f) < 1e-4f, "bus mode: Left only puts the left side on both", rightPeak);
     setParam (rack, sr::masterId ("busChannels"), 0.0f);
 
+    // Monitor A/B: DRY plays the bus as it came in, FX the finished mix; the stream never changes.
+    {
+        setParam (rack, sr::masterId ("busSrc"), 1.0f);
+        setParam (rack, sr::masterId ("busTrim"), -12.0f); // makes the finished mix quieter than the bus
+        rack.monitor.setGain (1.0f);
+        rack.monitor.setEnabled (true);
+        const auto run = [&] (bool dryOn, float& streamOut, float& monitorOut)
+        {
+            rack.monitorDry = dryOn;
+            std::vector<float> l (block), r (block);
+            for (int b = 0; b < 150; ++b)
+            {
+                buffer.clear();
+                for (int i = 0; i < block; ++i)
+                {
+                    buffer.setSample (2, i, 0.5f);
+                    buffer.setSample (3, i, 0.5f);
+                }
+                rack.processBlock (buffer, midi);
+                rack.monitor.pull (l.data(), r.data(), block, fs);
+            }
+            streamOut = buffer.getSample (0, block - 1);
+            monitorOut = l[(size_t) block - 1];
+        };
+        const float trimmed = 0.5f * juce::Decibels::decibelsToGain (-12.0f);
+        float stream = 0, heard = 0;
+        run (true, stream, heard);
+        check (std::abs (heard - 0.5f) < 0.01f, "monitor A/B: DRY hears the bus before trim and effects", heard);
+        check (std::abs (stream - trimmed) < 0.01f, "monitor A/B: the stream keeps the finished mix while on DRY", stream);
+        run (false, stream, heard);
+        check (std::abs (heard - trimmed) < 0.01f, "monitor A/B: FX hears the finished mix", heard);
+        rack.monitor.setEnabled (false);
+        setParam (rack, sr::masterId ("busTrim"), 0.0f);
+    }
+
     // Pair names survive loading a scene saved before they were set.
     const auto oldScene = rack.createStateTree();
     rack.setPairName (1, "Stream bus");

@@ -85,6 +85,7 @@ private:
     juce::TextButton recordMenuButton; // recording options; in the Mac menu bar instead on a Mac
     bool recordBlink = false;
     HeadphoneButton monitorButton;
+    ABButton abButton; // monitor A/B: the finished mix or the bus with no effects
     MonitorOutput monitorOutput { rack.monitor };
     AutoRecord autoRecord;
     bool autoRecordOn = false;

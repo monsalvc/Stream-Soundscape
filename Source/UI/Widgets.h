@@ -156,6 +156,37 @@ public:
     }
 };
 
+// A/B switch for the monitor: FX (the finished stream mix) or DRY (the bus as it came in).
+// Toggle state true = DRY. Click anywhere to flip.
+class ABButton : public juce::Button
+{
+public:
+    ABButton() : juce::Button ("A/B") { setClickingTogglesState (true); }
+
+    void paintButton (juce::Graphics& g, bool highlighted, bool down) override
+    {
+        auto r = getLocalBounds().toFloat().reduced (1.0f, 3.0f);
+        const float radius = r.getHeight() * 0.5f;
+        g.setColour (highlighted || down ? colours::panelRaised.brighter (0.15f) : colours::panelRaised);
+        g.fillRoundedRectangle (r, radius);
+
+        const bool dryOn = getToggleState();
+        auto fxHalf = r.withWidth (r.getWidth() * 0.5f);
+        auto dryHalf = r.withLeft (fxHalf.getRight());
+        auto lit = (dryOn ? dryHalf : fxHalf).reduced (2.0f);
+        g.setColour (dryOn ? colours::green : colours::accent);
+        g.fillRoundedRectangle (lit, lit.getHeight() * 0.5f);
+        g.setColour (colours::outline);
+        g.drawRoundedRectangle (r.reduced (0.5f), radius, 1.0f);
+
+        g.setFont (juce::FontOptions (10.5f, juce::Font::bold));
+        g.setColour (dryOn ? colours::dim : colours::onAccent);
+        g.drawText ("FX", fxHalf, juce::Justification::centred);
+        g.setColour (dryOn ? colours::onAccent : colours::dim);
+        g.drawText ("DRY", dryHalf, juce::Justification::centred);
+    }
+};
+
 // Round record button: a red dot when idle; while recording, a red circle with a dot that blinks.
 class RecordButton : public juce::Button
 {

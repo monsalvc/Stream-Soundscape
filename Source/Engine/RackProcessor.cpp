@@ -77,6 +77,10 @@ void RackProcessor::prepareToPlay (double sampleRate, int maximumExpectedSamples
 
     mix.setSize (2, maxBlock);
     send.setSize (2, maxBlock);
+    dry.setSize (2, maxBlock);
+    dry.clear();
+    dryBlend.reset (sampleRate, 0.03);
+    dryBlend.setCurrentAndTargetValue (monitorDry.load() ? 1.0f : 0.0f);
     reverb.setSampleRate (sampleRate);
     reverb.reset();
     busComp.prepare (sampleRate);
@@ -112,7 +116,31 @@ void RackProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBu
 
         processChunk (inputPtrs.data(), numIn, mix.getWritePointer (0), mix.getWritePointer (1), n);
         recorder.writeStream (mix.getReadPointer (0), mix.getReadPointer (1), n);
-        monitor.push (mix.getReadPointer (0), mix.getReadPointer (1), n);
+        if (monitor.isEnabled())
+        {
+            dryBlend.setTargetValue (monitorDry.load() ? 1.0f : 0.0f);
+            if (dryBlend.isSmoothing() || dryBlend.getTargetValue() > 0.5f)
+            {
+                // The send buffer is free once the chunk is processed: use it for the monitor's A/B mix.
+                for (int c = 0; c < 2; ++c)
+                    send.copyFrom (c, 0, mix, c, 0, n);
+                auto* l = send.getWritePointer (0);
+                auto* r = send.getWritePointer (1);
+                const auto* dl = dry.getReadPointer (0);
+                const auto* dr = dry.getReadPointer (1);
+                for (int i = 0; i < n; ++i)
+                {
+                    const float t = dryBlend.getNextValue();
+                    l[i] += (dl[i] - l[i]) * t;
+                    r[i] += (dr[i] - r[i]) * t;
+                }
+                monitor.push (l, r, n);
+            }
+            else
+            {
+                monitor.push (mix.getReadPointer (0), mix.getReadPointer (1), n);
+            }
+        }
         analyser.push (mix.getReadPointer (0), mix.getReadPointer (1), n);
         if (const float p = juce::jmax (mix.getMagnitude (0, 0, n), mix.getMagnitude (1, 0, n)); p > streamPeak.load())
             streamPeak = p;
@@ -217,6 +245,9 @@ void RackProcessor::processChunk (const float* const* inputs, int numInputs, flo
             default: break;
         }
 
+        dry.copyFrom (0, 0, outL, n); // for the monitor's A/B: before trim and every effect
+        dry.copyFrom (1, 0, outR, n);
+
         busTrim.setTargetValue (juce::Decibels::decibelsToGain (m.busTrim->load()));
         for (int i = 0; i < n; ++i)
         {
@@ -233,6 +264,7 @@ void RackProcessor::processChunk (const float* const* inputs, int numInputs, flo
     }
     else
     {
+        dry.clear(); // only bus mode has a dry signal to compare against
         int compensation = 0;
         for (auto& s : strips)
             compensation = juce::jmax (compensation, s.getLatencySamples());
