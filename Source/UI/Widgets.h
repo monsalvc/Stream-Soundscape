@@ -156,6 +156,42 @@ public:
     }
 };
 
+// Round record button: a red dot when idle; while recording, a red circle with a dot that blinks.
+class RecordButton : public juce::Button
+{
+public:
+    RecordButton() : juce::Button ("Record") {}
+
+    void setRecording (bool isRecording, bool blinkOn)
+    {
+        if (isRecording == recording && blinkOn == blink)
+            return;
+        recording = isRecording;
+        blink = blinkOn;
+        repaint();
+    }
+
+    void paintButton (juce::Graphics& g, bool highlighted, bool down) override
+    {
+        const auto size = (float) juce::jmin (getWidth(), getHeight()) - 2.0f;
+        const auto circle = getLocalBounds().toFloat().withSizeKeepingCentre (size, size);
+        auto fill = recording ? colours::red : colours::panelRaised;
+        if (highlighted || down)
+            fill = fill.brighter (0.15f);
+        g.setColour (fill);
+        g.fillEllipse (circle);
+        g.setColour (recording ? colours::red.brighter (0.4f) : colours::outline);
+        g.drawEllipse (circle.reduced (0.5f), 1.0f);
+
+        const auto dot = circle.withSizeKeepingCentre (size * 0.42f, size * 0.42f);
+        g.setColour (recording ? (blink ? colours::text : colours::text.withAlpha (0.35f)) : colours::red);
+        g.fillEllipse (dot);
+    }
+
+private:
+    bool recording = false, blink = true;
+};
+
 // Lays knobs out left to right inside an area.
 inline void layoutRow (juce::Rectangle<int> area, std::initializer_list<juce::Component*> items, int itemWidth)
 {

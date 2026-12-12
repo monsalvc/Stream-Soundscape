@@ -43,8 +43,6 @@ MainComponent::MainComponent (RackProcessor& r, juce::AudioDeviceManager& dm, ju
     recordMenuButton.setButtonText (juce::String (juce::CharPointer_UTF8 ("\xe2\x96\xbe")));
     recordMenuButton.setTooltip ("Recording options");
     recordMenuButton.onClick = [this] { showRecordMenu(); };
-    recordButton.setConnectedEdges (juce::Button::ConnectedOnRight);
-    recordMenuButton.setConnectedEdges (juce::Button::ConnectedOnLeft);
     addAndMakeVisible (recordButton);
     addAndMakeVisible (recordMenuButton);
     autoRecordOn = settings.getBoolValue ("recordAuto", false); // off unless someone turns it on
@@ -55,6 +53,9 @@ MainComponent::MainComponent (RackProcessor& r, juce::AudioDeviceManager& dm, ju
     pluginsButton.onClick = [this] { showPluginScanner(); };
     scenesButton.onClick = [this] { showScenesMenu(); };
     lockButton.onClick = [this] { lockClicked(); };
+   #if JUCE_MAC
+    juce::MenuBarModel::setMacMainMenu (this); // Audio, Plugins, Scenes at the top of the screen
+   #endif
     for (auto* b : { &audioButton, &pluginsButton, &scenesButton, &lockButton })
         addAndMakeVisible (b);
 
@@ -107,6 +108,9 @@ MainComponent::MainComponent (RackProcessor& r, juce::AudioDeviceManager& dm, ju
 
 MainComponent::~MainComponent()
 {
+   #if JUCE_MAC
+    juce::MenuBarModel::setMacMainMenu (nullptr);
+   #endif
     stopTimer();
     wingClient.disconnect();
     demoConsole.reset();
@@ -151,12 +155,6 @@ void MainComponent::resized()
     title.setVisible (! narrowBar);
     if (! narrowBar)
         title.setBounds (bar.removeFromLeft (114));
-    if (busViewButton.isVisible())
-    {
-        busViewButton.setBounds (bar.removeFromLeft (narrowBar ? 50 : 64));
-        wingViewButton.setBounds (bar.removeFromLeft (narrowBar ? 78 : 92));
-        bar.removeFromLeft (12);
-    }
     for (auto* b : { &lockButton, &scenesButton, &pluginsButton, &audioButton })
     {
         if (b->isVisible())
@@ -168,13 +166,27 @@ void MainComponent::resized()
     }
     bar.removeFromRight (narrowBar ? 2 : 6);
     if (recordMenuButton.isVisible())
+    {
         recordMenuButton.setBounds (bar.removeFromRight (22));
-    recordButton.setBounds (bar.removeFromRight (narrowBar ? 74 : 104));
+        bar.removeFromRight (2);
+    }
+    recordButton.setBounds (bar.removeFromRight (30).withSizeKeepingCentre (30, 30));
     bar.removeFromRight (narrowBar ? 4 : 8);
     monitorButton.setBounds (bar.removeFromRight (30).withSizeKeepingCentre (30, 30));
     bar.removeFromRight (narrowBar ? 4 : 10);
-    status.setVisible (bar.getWidth() >= 80);
-    status.setBounds (bar);
+
+    // Bus | WING Mix in the middle of the window (as near the middle as the space allows).
+    const int busW = narrowBar ? 50 : 64, wingW = narrowBar ? 78 : 92, viewW = busW + wingW;
+    const int viewX = juce::jlimit (bar.getX(), juce::jmax (bar.getX(), bar.getRight() - viewW), getWidth() / 2 - viewW / 2);
+    busViewButton.setBounds (viewX, bar.getY(), busW, bar.getHeight());
+    wingViewButton.setBounds (viewX + busW, bar.getY(), wingW, bar.getHeight());
+
+    // The status line takes the wider of the gaps either side of them.
+    auto leftGap = bar.withRight (viewX - 12);
+    auto rightGap = bar.withLeft (viewX + viewW + 12);
+    auto statusArea = rightGap.getWidth() >= leftGap.getWidth() ? rightGap : leftGap;
+    status.setVisible (statusArea.getWidth() >= 80);
+    status.setBounds (statusArea);
 
     master.setAlongBottom (masterAlongBottom);
     if (masterAlongBottom)
@@ -222,7 +234,7 @@ void MainComponent::updateStatus()
     busPanel.setSource (deviceName, devices::isNetworkAudio (deviceName), danteInstalled);
     if (device == nullptr)
     {
-        status.setText ("No audio device. Click Audio... to choose Dante Virtual Soundcard.", juce::dontSendNotification);
+        status.setText ("No audio device. Choose Audio > Audio Settings in the menu bar.", juce::dontSendNotification);
         status.setColour (juce::Label::textColourId, colours::red);
         return;
     }
@@ -231,7 +243,9 @@ void MainComponent::updateStatus()
     {
         const auto file = rack.recorder.getStreamFile();
         const auto freeGb = (double) file.getBytesFreeOnVolume() / 1.0e9;
-        juce::String text = "Recording " + file.getFileName() + "   " + juce::File::descriptionOfSizeInBytes (file.getSize());
+        const auto secs = (int) rack.recorder.getSecondsRecorded();
+        juce::String text = "Recording " + juce::String::formatted ("%d:%02d:%02d", secs / 3600, (secs / 60) % 60, secs % 60) + "   "
+                            + file.getFileName() + "   " + juce::File::descriptionOfSizeInBytes (file.getSize());
         if (rack.recorder.getDroppedBlocks() > 0)
             text << "   the disk is too slow: some audio was skipped";
         else if (freeGb < 2.0)
@@ -287,9 +301,21 @@ void MainComponent::setLocked (bool shouldLock)
     busPanel.setLocked (locked);
     consolePanel.setLocked (locked);
 
+   #if JUCE_MAC
+    // In the Mac menu bar instead (greyed out while locked).
+    audioButton.setVisible (false);
+    pluginsButton.setVisible (false);
+    scenesButton.setVisible (false);
+   #else
     audioButton.setVisible (! locked);
     pluginsButton.setVisible (! locked);
+   #endif
+    menuItemsChanged();
+   #if JUCE_MAC
+    recordMenuButton.setVisible (false); // the Record menu in the menu bar has the options
+   #else
     recordMenuButton.setVisible (! locked); // volunteers can still start and stop recording
+   #endif
     lockButton.setButtonText (locked ? "Unlock" : "Lock");
     resized();
     repaint();
@@ -344,20 +370,16 @@ void MainComponent::updateRecordButton()
 {
     if (rack.recorder.isRecording())
     {
+        recordBlink = ! recordBlink;
         const auto secs = (int) rack.recorder.getSecondsRecorded();
-        recordButton.setButtonText (juce::String (juce::CharPointer_UTF8 ("\xe2\x96\xa0 ")) // stop square
-                                    + juce::String::formatted ("%d:%02d:%02d", secs / 3600, (secs / 60) % 60, secs % 60));
-        recordButton.setColour (juce::TextButton::buttonColourId, colours::red);
-        recordButton.setColour (juce::TextButton::textColourOffId, colours::text);
-        recordButton.setTooltip (autoRecord.isAutomaticRecording()
-                                     ? "Recording (started automatically; stops after silence). Click to stop now."
-                                     : "Recording. Click to stop and finish the file.");
+        const auto time = juce::String::formatted ("%d:%02d:%02d", secs / 3600, (secs / 60) % 60, secs % 60);
+        recordButton.setRecording (true, recordBlink);
+        recordButton.setTooltip ("Recording " + time + (autoRecord.isAutomaticRecording() ? " (started automatically)" : juce::String())
+                                 + ". Click to stop.");
     }
     else
     {
-        recordButton.setButtonText (juce::String (juce::CharPointer_UTF8 ("\xe2\x97\x8f Record"))); // dot
-        recordButton.removeColour (juce::TextButton::buttonColourId);
-        recordButton.setColour (juce::TextButton::textColourOffId, colours::red);
+        recordButton.setRecording (false, true);
         recordButton.setTooltip ("Record the stream mix to a WAV file");
     }
 }
@@ -433,61 +455,73 @@ void MainComponent::recordClicked()
     }));
 }
 
-void MainComponent::showRecordMenu()
+juce::PopupMenu MainComponent::buildRecordMenu() const
 {
     const juce::File folder (settings.getValue ("recordFolder", Recorder::defaultFolder().getFullPathName()));
-    const bool raw = settings.getBoolValue ("recordRaw", false);
-
     juce::PopupMenu menu;
     menu.addItem (1, "Open recordings folder");
-    menu.addItem (2, "Choose folder...  (" + folder.getFileName() + ")", ! rack.recorder.isRecording());
+    menu.addItem (2, "Choose folder...  (" + folder.getFileName() + ")", ! rack.recorder.isRecording() && ! locked);
     menu.addSeparator();
-    menu.addItem (3, "Also record the raw bus (before color)", ! rack.recorder.isRecording(), raw);
+    menu.addItem (3, "Also record the raw bus (before color)", ! rack.recorder.isRecording() && ! locked,
+                  settings.getBoolValue ("recordRaw", false));
     menu.addSeparator();
-    menu.addItem (5, "Record automatically when the stream has sound", true, autoRecordOn);
+    menu.addItem (5, "Record automatically when the stream has sound", ! locked, autoRecordOn);
     juce::PopupMenu stopAfter;
     const int stopMinutes = settings.getIntValue ("recordAutoStopMinutes", 5);
     for (int minutes : { 2, 5, 10, 20 })
-        stopAfter.addItem (100 + minutes, juce::String (minutes) + " minutes of silence", autoRecordOn, minutes == stopMinutes);
-    menu.addSubMenu ("Stop automatic recordings after", stopAfter, autoRecordOn);
+        stopAfter.addItem (100 + minutes, juce::String (minutes) + " minutes of silence", autoRecordOn && ! locked, minutes == stopMinutes);
+    menu.addSubMenu ("Stop automatic recordings after", stopAfter, autoRecordOn && ! locked);
     menu.addSeparator();
     menu.addItem (4, "WAV, 24-bit: about 1 GB per hour of stereo", false, false);
+    return menu;
+}
 
+void MainComponent::recordMenuChosen (int result)
+{
+    const juce::File folder (settings.getValue ("recordFolder", Recorder::defaultFolder().getFullPathName()));
     juce::Component::SafePointer<MainComponent> safeThis (this);
-    menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&recordMenuButton), [safeThis, folder, raw] (int result)
+    if (result == 1)
     {
-        if (safeThis == nullptr)
-            return;
-        auto& self = *safeThis;
-        if (result == 1)
+        folder.createDirectory();
+        folder.startAsProcess(); // opens it in Finder
+    }
+    else if (result == 2)
+    {
+        folderChooser = std::make_unique<juce::FileChooser> ("Where should recordings go?", folder);
+        folderChooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectDirectories,
+                                    [safeThis] (const juce::FileChooser& chooser)
         {
-            folder.createDirectory();
-            folder.startAsProcess(); // opens it in Finder
-        }
-        else if (result == 2)
-        {
-            self.folderChooser = std::make_unique<juce::FileChooser> ("Where should recordings go?", folder);
-            self.folderChooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectDirectories,
-                                             [safeThis] (const juce::FileChooser& chooser)
+            if (safeThis != nullptr && chooser.getResult() != juce::File())
             {
-                if (safeThis != nullptr && chooser.getResult() != juce::File())
-                    safeThis->settings.setValue ("recordFolder", chooser.getResult().getFullPathName());
-            });
-        }
-        else if (result == 3)
-        {
-            self.settings.setValue ("recordRaw", ! raw);
-        }
-        else if (result == 5)
-        {
-            self.autoRecordOn = ! self.autoRecordOn;
-            self.settings.setValue ("recordAuto", self.autoRecordOn);
-        }
-        else if (result > 100)
-        {
-            self.settings.setValue ("recordAutoStopMinutes", result - 100);
-            self.autoRecord.setStopAfterSilenceMs ((int64_t) (result - 100) * 60000);
-        }
+                safeThis->settings.setValue ("recordFolder", chooser.getResult().getFullPathName());
+                safeThis->menuItemsChanged();
+            }
+        });
+    }
+    else if (result == 3)
+    {
+        settings.setValue ("recordRaw", ! settings.getBoolValue ("recordRaw", false));
+    }
+    else if (result == 5)
+    {
+        autoRecordOn = ! autoRecordOn;
+        settings.setValue ("recordAuto", autoRecordOn);
+    }
+    else if (result > 100)
+    {
+        settings.setValue ("recordAutoStopMinutes", result - 100);
+        autoRecord.setStopAfterSilenceMs ((int64_t) (result - 100) * 60000);
+    }
+    menuItemsChanged();
+}
+
+void MainComponent::showRecordMenu()
+{
+    juce::Component::SafePointer<MainComponent> safeThis (this);
+    buildRecordMenu().showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&recordMenuButton), [safeThis] (int result)
+    {
+        if (safeThis != nullptr && result != 0)
+            safeThis->recordMenuChosen (result);
     });
 }
 
@@ -574,11 +608,15 @@ void MainComponent::loadScene (const juce::File& file)
     refreshAll();
 }
 
-void MainComponent::showScenesMenu()
+juce::Array<juce::File> MainComponent::sceneFiles() const
 {
     auto files = getScenesFolder().findChildFiles (juce::File::findFiles, false, juce::String ("*") + sceneExtension);
     files.sort();
+    return files;
+}
 
+juce::PopupMenu MainComponent::buildScenesMenu (const juce::Array<juce::File>& files) const
+{
     const auto current = settings.getValue ("lastScene");
     juce::PopupMenu menu, deleteMenu;
     menu.addSectionHeader ("Recall scene");
@@ -598,38 +636,82 @@ void MainComponent::showScenesMenu()
         menu.addSubMenu ("Delete scene", deleteMenu, ! files.isEmpty());
         menu.addItem (2, "Show scenes folder");
     }
+    return menu;
+}
 
+void MainComponent::sceneChosen (int result, const juce::Array<juce::File>& files)
+{
     juce::Component::SafePointer<MainComponent> safeThis (this);
-    menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&scenesButton), [safeThis, files] (int result)
+    if (result == 1)
     {
-        if (safeThis == nullptr || result == 0)
-            return;
-
-        if (result == 1)
+        askForText ("Save scene", "Name for this scene (e.g. Sabbath Worship, Sabbath School)", false, [safeThis] (juce::String name)
         {
-            safeThis->askForText ("Save scene", "Name for this scene (e.g. Sabbath Worship, Sabbath School)", false,
-                                  [safeThis] (juce::String name)
+            if (safeThis != nullptr && name.trim().isNotEmpty())
             {
-                if (safeThis != nullptr && name.trim().isNotEmpty())
-                {
-                    safeThis->saveScene (name);
-                    safeThis->settings.setValue ("lastScene", juce::File::createLegalFileName (name.trim()));
-                }
-            });
-        }
-        else if (result == 2)
-        {
-            getScenesFolder().revealToUser();
-        }
-        else if (result >= 1000 && result - 1000 < files.size())
-        {
-            files[result - 1000].moveToTrash();
-        }
-        else if (result >= 100 && result - 100 < files.size())
-        {
-            safeThis->loadScene (files[result - 100]);
-        }
+                safeThis->saveScene (name);
+                safeThis->settings.setValue ("lastScene", juce::File::createLegalFileName (name.trim()));
+                safeThis->menuItemsChanged();
+            }
+        });
+    }
+    else if (result == 2)
+    {
+        getScenesFolder().revealToUser();
+    }
+    else if (result >= 1000 && result - 1000 < files.size())
+    {
+        files[result - 1000].moveToTrash();
+        menuItemsChanged();
+    }
+    else if (result >= 100 && result - 100 < files.size())
+    {
+        loadScene (files[result - 100]);
+        menuItemsChanged();
+    }
+}
+
+void MainComponent::showScenesMenu()
+{
+    const auto files = sceneFiles();
+    juce::Component::SafePointer<MainComponent> safeThis (this);
+    buildScenesMenu (files).showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&scenesButton),
+                                           [safeThis, files] (int result)
+    {
+        if (safeThis != nullptr && result != 0)
+            safeThis->sceneChosen (result, files);
     });
+}
+
+//==============================================================================
+juce::StringArray MainComponent::getMenuBarNames()
+{
+    return { "Audio", "Plugins", "Scenes", "Record" };
+}
+
+juce::PopupMenu MainComponent::getMenuForIndex (int topLevelMenuIndex, const juce::String&)
+{
+    juce::PopupMenu menu;
+    if (topLevelMenuIndex == 0)
+        menu.addItem (1, "Audio Settings...", ! locked);
+    else if (topLevelMenuIndex == 1)
+        menu.addItem (1, "Scan and Manage Plugins...", ! locked);
+    else if (topLevelMenuIndex == 2)
+        menu = buildScenesMenu (sceneFiles());
+    else
+        menu = buildRecordMenu();
+    return menu;
+}
+
+void MainComponent::menuItemSelected (int menuItemID, int topLevelMenuIndex)
+{
+    if (topLevelMenuIndex == 0 && menuItemID == 1 && ! locked)
+        showAudioSettings();
+    else if (topLevelMenuIndex == 1 && menuItemID == 1 && ! locked)
+        showPluginScanner();
+    else if (topLevelMenuIndex == 2)
+        sceneChosen (menuItemID, sceneFiles());
+    else if (topLevelMenuIndex == 3)
+        recordMenuChosen (menuItemID);
 }
 
 //==============================================================================

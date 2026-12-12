@@ -12,6 +12,7 @@
 namespace sr::ui
 {
 class MainComponent : public juce::Component,
+                      public juce::MenuBarModel,
                       private juce::Timer,
                       private juce::ValueTree::Listener
 {
@@ -27,6 +28,11 @@ public:
     void paint (juce::Graphics&) override;
     void resized() override;
 
+    // Audio, Plugins and Scenes live in the Mac menu bar at the top of the screen.
+    juce::StringArray getMenuBarNames() override;
+    juce::PopupMenu getMenuForIndex (int topLevelMenuIndex, const juce::String& menuName) override;
+    void menuItemSelected (int menuItemID, int topLevelMenuIndex) override;
+
 private:
     void timerCallback() override;
     void valueTreePropertyChanged (juce::ValueTree&, const juce::Identifier&) override;
@@ -40,9 +46,14 @@ private:
     void showAudioSettings();
     void showPluginScanner();
     void showScenesMenu();
+    juce::Array<juce::File> sceneFiles() const;
+    juce::PopupMenu buildScenesMenu (const juce::Array<juce::File>&) const;
+    void sceneChosen (int result, const juce::Array<juce::File>&);
     void lockClicked();
     void recordClicked();
     void showRecordMenu();
+    juce::PopupMenu buildRecordMenu() const;
+    void recordMenuChosen (int result);
     void updateRecordButton();
     void monitorClicked();
     void startRecording();
@@ -67,7 +78,9 @@ private:
     juce::TextButton audioButton { "Audio..." }, pluginsButton { "Plugins..." }, scenesButton { "Scenes" },
         lockButton { "Lock" };
     juce::TextButton busViewButton { "Bus" }, wingViewButton { "WING Mix" };
-    juce::TextButton recordButton, recordMenuButton;
+    RecordButton recordButton;
+    juce::TextButton recordMenuButton; // recording options; in the Mac menu bar instead on a Mac
+    bool recordBlink = false;
     HeadphoneButton monitorButton;
     MonitorOutput monitorOutput { rack.monitor };
     AutoRecord autoRecord;

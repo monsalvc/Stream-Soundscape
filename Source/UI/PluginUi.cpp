@@ -105,7 +105,7 @@ void SlotButton::clicked()
 
     juce::PopupMenu pluginMenu;
     if (effects.isEmpty())
-        pluginMenu.addItem (-1, "No plugins scanned yet. Use \"Plugins...\" in the top bar.", false);
+        pluginMenu.addItem (-1, "No plugins scanned yet. Use Plugins > Scan and Manage Plugins in the menu bar.", false);
     else
         juce::KnownPluginList::addToMenu (pluginMenu, effects, juce::KnownPluginList::sortByManufacturer,
                                           hasPlugin ? slot->getPlugin()->getPluginDescription().createIdentifierString()

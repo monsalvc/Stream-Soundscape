@@ -45,20 +45,21 @@ and loudness) stay on screen in both.
   the stream sends, which can be adjusted from here without touching the house mix.
 - **Monitor:** the round **headphone** button plays the finished stream mix (after color) on this
   Mac's own speakers, or on headphones as soon as they're plugged in. It turns orange while on. Use
-  the Mac's volume to set how loud. It's a separate output: the main output chosen in **Audio...**
+  the Mac's volume to set how loud. It's a separate output: the main output chosen in **Audio → Audio Settings...** (menu bar)
   keeps feeding the stream computer whether the monitor is on or off. It's off every time
   StreamRack starts.
 - **Recording:** **● Record** in the top bar saves the finished stream mix (exactly what goes to
   Wirecast) as a 24-bit WAV file, about 1 GB per hour, in `~/Music/StreamRack Recordings` (named by
-  date and time). The button shows the running time; clicking it again asks before stopping. The
-  **▾** menu opens the folder, picks another folder, and can also save the raw bus (before any
+  date and time). The round button turns red while recording (the status line shows the running time); clicking it again asks before stopping. The
+  **Record** menu in the menu bar opens the folder, picks another folder, and can also save the raw bus (before any
   color) as a second file for remixing later. The file is kept playable every 5 s even if the Mac
   crashes, and the status line warns when the disk has less than 2 GB free. **Record automatically
-  when the stream has sound** (in the **▾** menu, off unless you turn it on) starts a recording after
+  when the stream has sound** (in the **Record** menu, off unless you turn it on) starts a recording after
   3 seconds of sound and stops it after a stretch of silence you choose (2, 5, 10 or 20 minutes). It
   never stops a recording started by hand, and after a hand stop it waits for a quiet minute
   before it may start again. Volunteers can start and
   stop recording in Lock mode.
+- **Menu bar:** **Audio**, **Plugins**, **Scenes** and **Record** (recording options) are in the Mac menu bar at the top of the screen, next to the Apple logo and StreamRack.
 - **Scenes:** save and recall full snapshots (settings and plugins), for example "Sabbath Worship" or
   "Sabbath School". They are stored in `~/Documents/StreamRack Scenes`.
 - **Lock mode for volunteers:** a PIN-protected view that shows only meters, loudness, faders and
@@ -125,7 +126,7 @@ check the app: open **System Settings → Privacy & Security** and click **Open 
 
 1. Install **Dante Virtual Soundcard** (each Mac needs its own licence) and **Dante Controller**.
    Set DVS to 48 kHz.
-2. In StreamRack click **Audio...** and choose **Dante Virtual Soundcard** for both input and output,
+2. In StreamRack click **Audio → Audio Settings...** (menu bar) and choose **Dante Virtual Soundcard** for both input and output,
    at 48 kHz. Using one device for both keeps everything on the Dante clock. A buffer of 256 samples
    is plenty; latency doesn't matter for a stream.
 3. In **Dante Controller**:
@@ -135,7 +136,7 @@ check the app: open **System Settings → Privacy & Security** and click **Open 
 4. The top of **STREAM BUS IN** says where the audio really comes from ("From: Dante Virtual
    Soundcard", green). If it names another interface (amber, e.g. a USB box), StreamRack is not
    hearing the WING over Dante: click **Use Dante Virtual Soundcard** (shown when it's installed),
-   or choose it in **Audio...**. On a Mac where StreamRack has never run, it picks Dante Virtual
+   or choose it in **Audio → Audio Settings...** (menu bar). On a Mac where StreamRack has never run, it picks Dante Virtual
    Soundcard by itself. Input pairs are only labelled "Dante" when they come from Dante.
    In Bus mode, pick the Dante pair the bus arrives on in **STREAM BUS IN** and check the meters move.
    If only one meter moves (the bus is mono on the WING, or only one Dante channel is routed), set
@@ -157,13 +158,13 @@ can switch to it in seconds if the color Mac ever freezes.
 
 **Running StreamRack on the Wirecast Mac instead** (one computer): install **BlackHole 2ch**, create an
 **Aggregate Device** in Audio MIDI Setup with DVS as the clock source and BlackHole (plus headphones,
-if wanted) with drift correction on, choose it in StreamRack's **Audio...**, and set Wirecast's audio
+if wanted) with drift correction on, choose it in StreamRack's **Audio → Audio Settings...** (menu bar), and set Wirecast's audio
 source to BlackHole.
 
 ### Using Waves SoundGrid instead of Dante
 
 StreamRack doesn't care which network carries the audio: it uses whatever Mac audio device you pick.
-With the **Waves SoundGrid Driver** installed, choose the SoundGrid device in **Audio...** (for input
+With the **Waves SoundGrid Driver** installed, choose the SoundGrid device in **Audio → Audio Settings...** (menu bar) (for input
 and output) and patch channels in SoundGrid Studio the same way you would in Dante Controller. Waves
 plugins installed through Waves Central load in StreamRack's inserts like any AU/VST3 plugin; they
 run on the Mac's processor, not on a SoundGrid DSP server. (This path is covered by simulated-device
