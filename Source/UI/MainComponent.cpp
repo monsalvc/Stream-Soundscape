@@ -84,8 +84,10 @@ MainComponent::MainComponent (RackProcessor& r, juce::AudioDeviceManager& dm, ju
     consolePanel.onConnectClicked = [this] { showConnectDialog(); };
 
     // Hidden: click the logo for the mix as a sphere.
-    sphere.getConsole = [this] { return wingClient.getState(); };
+    sphere.pullAudio = [this] (float* dest, int max) { return rack.analyser.pull (dest, max); };
+    sphere.getSampleRate = [this] { return rack.analyser.getSampleRate(); };
     sphere.getLoudnessLufs = [this] { return rack.loudness.momentary.load(); };
+    sphere.onRunning = [this] (bool on) { rack.analyser.setEnabled (on); };
     sphere.onClose = [this]
     {
         sphere.stop();

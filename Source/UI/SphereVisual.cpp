@@ -4,37 +4,46 @@ namespace sr::ui
 {
 namespace
 {
-    juce::Colour wingColour (int index)
-    {
-        static const juce::uint32 table[] = { 0xff3b6fd8, 0xff2f9bd6, 0xff5b4fd0, 0xff2ab3a6, 0xff3fae4f, 0xff9ccc3a,
-                                              0xffe5c92e, 0xff9b6b3d, 0xffd9413a, 0xffec8a78, 0xffc93fa8, 0xff8e4fc9,
-                                              0xffe89a2c, 0xff7cc4ef, 0xffe8602c, 0xff7fd6b0, 0xff8c8c8c, 0xffe8e8e8 };
-        return index >= 1 && index <= 18 ? juce::Colour (table[index - 1]) : colours::peach;
-    }
-
     const juce::Colour deepGreen (0xff0b1a14);
-}
+
+    juce::String formatHz (float hz)
+    {
+        return hz >= 1000.0f ? juce::String (hz / 1000.0f, hz >= 10000.0f ? 0 : 1) + " kHz" : juce::String (juce::roundToInt (hz)) + " Hz";
+    }
+} // namespace
 
 SphereVisual::SphereVisual()
 {
     setWantsKeyboardFocus (true);
+    demoSound = juce::SystemStats::getEnvironmentVariable ("STREAMRACK_DEMO_SOUND", {}).isNotEmpty();
 
-    // A Fibonacci sphere of dots: evenly spread, no seams.
-    const int dots = 420;
     const float golden = juce::MathConstants<float>::pi * (3.0f - std::sqrt (5.0f));
+
+    // The sphere's dots: a Fibonacci sphere, evenly spread with no seams.
+    const int dots = 900;
     for (int i = 0; i < dots; ++i)
     {
         const float y = 1.0f - 2.0f * ((float) i + 0.5f) / (float) dots;
         const float r = std::sqrt (1.0f - y * y);
-        const float a = golden * (float) i;
-        lattice.push_back ({ r * std::cos (a), y, r * std::sin (a) });
+        lattice.push_back ({ r * std::cos (golden * (float) i), y, r * std::sin (golden * (float) i) });
+    }
+
+    // Bands spiral up from the bottom pole (lows) to the top (highs).
+    for (int b = 0; b < numBands; ++b)
+    {
+        const float y = -1.0f + 2.0f * ((float) b + 0.5f) / (float) numBands;
+        const float r = std::sqrt (1.0f - y * y);
+        bandDirs[(size_t) b] = { r * std::cos (golden * (float) b * 3.0f), y, r * std::sin (golden * (float) b * 3.0f) };
     }
 }
 
 void SphereVisual::start()
 {
     sparks.clear();
+    bands.fill (0.0f);
     fadeIn = 0.0f;
+    if (onRunning)
+        onRunning (true);
     startTimerHz (60);
     grabKeyboardFocus();
 }
@@ -42,6 +51,8 @@ void SphereVisual::start()
 void SphereVisual::stop()
 {
     stopTimer();
+    if (onRunning)
+        onRunning (false);
 }
 
 void SphereVisual::mouseUp (const juce::MouseEvent&)
@@ -60,12 +71,96 @@ bool SphereVisual::keyPressed (const juce::KeyPress& key)
     return false;
 }
 
+float SphereVisual::bandHz (int band) const
+{
+    return lowHz * std::pow (highHz / lowHz, ((float) band + 0.5f) / (float) numBands);
+}
+
+juce::Colour SphereVisual::bandColour (float t) const
+{
+    // Warm lows, green mids, cool highs.
+    static const juce::Colour stops[] = { juce::Colour (0xfff5751c), juce::Colour (0xfffca26e), juce::Colour (0xff9be08a),
+                                          juce::Colour (0xff5fd0c0), juce::Colour (0xff7cc4ef), juce::Colour (0xffa58cf5) };
+    const float x = juce::jlimit (0.0f, 1.0f, t) * 5.0f;
+    const int i = juce::jmin (4, (int) x);
+    return stops[i].interpolatedWith (stops[i + 1], x - (float) i);
+}
+
+float SphereVisual::bandEnergyAt (float y) const
+{
+    const float f = juce::jlimit (0.0f, (float) numBands - 1.0f, (y + 1.0f) * 0.5f * (float) numBands - 0.5f);
+    const int i = (int) f;
+    const int j = juce::jmin (numBands - 1, i + 1);
+    return bands[(size_t) i] + (bands[(size_t) j] - bands[(size_t) i]) * (f - (float) i);
+}
+
+void SphereVisual::analyse()
+{
+    // Bring in the newest audio and keep the last fftSize samples.
+    int got = pullAudio ? pullAudio (incoming.data(), (int) incoming.size()) : 0;
+    if (demoSound)
+    {
+        // A made-up "song": a bass line, a voice-like tone with harmonics, and hats.
+        const double sr = 48000.0;
+        got = 800;
+        for (int i = 0; i < got; ++i)
+        {
+            const double t = demoPhase[3] / sr;
+            const double bassHz = (std::fmod (t, 2.0) < 1.0) ? 55.0 : 73.4;
+            const double voiceHz = 220.0 * (1.0 + 0.5 * (std::fmod (t * 0.5, 1.0) > 0.5 ? 1.0 : 0.0));
+            float v = 0.4f * (float) std::sin (demoPhase[0]);
+            for (int h = 1; h <= 6; ++h)
+                v += (0.25f / (float) h) * (float) std::sin (demoPhase[1] * h) * (float) (0.5 + 0.5 * std::sin (t * 3.0));
+            if (std::fmod (t, 0.25) < 0.03)
+                v += 0.2f * (random.nextFloat() * 2.0f - 1.0f);
+            incoming[(size_t) i] = v * 0.5f;
+            demoPhase[0] += juce::MathConstants<double>::twoPi * bassHz / sr;
+            demoPhase[1] += juce::MathConstants<double>::twoPi * voiceHz / sr;
+            demoPhase[3] += 1.0;
+        }
+    }
+    if (got > 0)
+    {
+        const int fresh = juce::jmin (got, fftSize);
+        const int keep = fftSize - fresh;
+        std::memmove (history.data(), history.data() + fresh, sizeof (float) * (size_t) keep);
+        std::memcpy (history.data() + keep, incoming.data() + (got - fresh), sizeof (float) * (size_t) fresh);
+    }
+
+    std::fill (fftData.begin(), fftData.end(), 0.0f);
+    std::copy (history.begin(), history.end(), fftData.begin());
+    window.multiplyWithWindowingTable (fftData.data(), (size_t) fftSize);
+    fft.performFrequencyOnlyForwardTransform (fftData.data());
+
+    const double rate = demoSound ? 48000.0 : (getSampleRate ? getSampleRate() : 48000.0);
+    const float binHz = (float) (rate / fftSize);
+    float loudest = 0.0f;
+    for (int b = 0; b < numBands; ++b)
+    {
+        const float lo = lowHz * std::pow (highHz / lowHz, (float) b / (float) numBands);
+        const float hi = lowHz * std::pow (highHz / lowHz, (float) (b + 1) / (float) numBands);
+        const int first = juce::jlimit (1, fftSize / 2 - 1, (int) (lo / binHz));
+        const int last = juce::jlimit (first, fftSize / 2 - 1, (int) (hi / binHz));
+        float peak = 0.0f;
+        for (int k = first; k <= last; ++k)
+            peak = juce::jmax (peak, fftData[(size_t) k]);
+        // Magnitude to dB (relative to a full-scale sine), tilted up 3 dB per octave so the highs
+        // aren't buried, then to 0..1 over a 60 dB window.
+        const float db = juce::Decibels::gainToDecibels (peak / ((float) fftSize * 0.25f), -120.0f)
+                         + 3.0f * std::log2 (bandHz (b) / 500.0f);
+        const float target = juce::jlimit (0.0f, 1.0f, (db + 66.0f) / 60.0f);
+        auto& v = bands[(size_t) b];
+        v = target > v ? v + (target - v) * 0.6f : v + (target - v) * 0.08f;
+        loudest = juce::jmax (loudest, v);
+    }
+    quietFor = loudest < 0.05f ? quietFor + 1.0f / 60.0f : 0.0f;
+}
+
 SphereVisual::Vec3 SphereVisual::rotate (Vec3 p) const
 {
-    // Slow turn around the vertical axis, with a gentle tilt towards the viewer.
     const float c = std::cos (spin), s = std::sin (spin);
     Vec3 q { p.x * c + p.z * s, p.y, -p.x * s + p.z * c };
-    const float tilt = 0.32f, ct = std::cos (tilt), st = std::sin (tilt);
+    const float tilt = 0.28f, ct = std::cos (tilt), st = std::sin (tilt);
     return { q.x, q.y * ct - q.z * st, q.y * st + q.z * ct };
 }
 
@@ -77,90 +172,32 @@ juce::Point<float> SphereVisual::project (Vec3 p, float& depthScale) const
     return { (float) getWidth() * 0.5f + p.x * radius * depthScale, (float) getHeight() * 0.48f - p.y * radius * depthScale };
 }
 
-void SphereVisual::updateEmitters()
-{
-    const auto state = getConsole ? getConsole() : wing::ConsoleState();
-    const bool connected = state.status == wing::ConsoleState::Status::Connected;
-
-    std::vector<Emitter> next;
-    if (connected)
-    {
-        std::vector<int> active;
-        for (int i = 0; i < wing::numSources; ++i)
-            if (state.sources[(size_t) i].known && (state.sources[(size_t) i].name.isNotEmpty() || state.sources[(size_t) i].inputDb() > -60.0f))
-                active.push_back (i);
-
-        const float golden = juce::MathConstants<float>::pi * (3.0f - std::sqrt (5.0f));
-        const int count = juce::jmax (1, (int) active.size());
-        for (int n = 0; n < (int) active.size(); ++n)
-        {
-            const int i = active[(size_t) n];
-            const auto& s = state.sources[(size_t) i];
-            // Spread evenly over the whole sphere, then nudged left or right by the channel's stream pan.
-            const float y = 1.0f - 2.0f * ((float) n + 0.5f) / (float) count;
-            const float r = std::sqrt (juce::jmax (0.0f, 1.0f - y * y));
-            const float a = golden * (float) n;
-            Vec3 d { r * std::cos (a) + s.streamPan() / 100.0f * 0.5f, y, r * std::sin (a) };
-            const float len = std::sqrt (d.x * d.x + d.y * d.y + d.z * d.z);
-            Emitter e;
-            e.direction = d * (1.0f / juce::jmax (0.001f, len));
-            e.colour = wingColour (s.colour);
-            e.name = s.name.isNotEmpty() ? s.name : "Ch " + juce::String (i + 1);
-            e.level = juce::jlimit (0.0f, 1.0f, (s.inputDb() + 60.0f) / 60.0f) * (s.feedsTarget() ? 1.0f : 0.35f);
-            next.push_back (e);
-        }
-    }
-    else
-    {
-        // No console: the stream itself as two voices, left and right.
-        const float level = energy;
-        Emitter l, r;
-        l.direction = { -0.8f, 0.2f, -0.55f };
-        r.direction = { 0.8f, -0.2f, -0.55f };
-        l.colour = colours::peach;
-        r.colour = colours::accent;
-        l.name = "Stream L";
-        r.name = "Stream R";
-        l.level = r.level = level;
-        next = { l, r };
-    }
-
-    // Keep each emitter's smoothing and spark budget across frames.
-    for (size_t i = 0; i < next.size(); ++i)
-        if (i < emitters.size())
-        {
-            next[i].level = emitters[i].level + (next[i].level - emitters[i].level) * (next[i].level > emitters[i].level ? 0.5f : 0.08f);
-            next[i].spawn = emitters[i].spawn;
-        }
-    emitters = std::move (next);
-}
-
 void SphereVisual::timerCallback()
 {
     const float dt = 1.0f / 60.0f;
     fadeIn = juce::jmin (1.0f, fadeIn + dt * 1.5f);
 
-    const float lufs = getLoudnessLufs ? getLoudnessLufs() : -70.0f;
-    const float target = juce::jlimit (0.0f, 1.0f, (lufs + 50.0f) / 40.0f);
-    energy += (target - energy) * 0.1f;
-    spin += dt * (0.12f + energy * 0.25f);
+    analyse();
+    const float lufs = demoSound ? -18.0f : (getLoudnessLufs ? getLoudnessLufs() : -70.0f);
+    energy += (juce::jlimit (0.0f, 1.0f, (lufs + 50.0f) / 40.0f) - energy) * 0.1f;
+    spin += dt * (0.1f + energy * 0.2f);
     breathe += dt * 1.6f;
 
-    updateEmitters();
-
-    // Sparks: each sounding channel throws them outward along its direction, with a little scatter.
-    for (auto& e : emitters)
+    // Sparks fly out of the bands that have energy, in the band's colour.
+    for (int b = 0; b < numBands; ++b)
     {
-        e.spawn += e.level * e.level * 3.0f;
-        while (e.spawn >= 1.0f && sparks.size() < 1600)
+        const float e = bands[(size_t) b];
+        spawn[(size_t) b] += e * e * e * 1.3f;
+        while (spawn[(size_t) b] >= 1.0f && sparks.size() < 2000)
         {
-            e.spawn -= 1.0f;
-            Spark s;
+            spawn[(size_t) b] -= 1.0f;
+            const auto dir = bandDirs[(size_t) b];
             Vec3 jitter { random.nextFloat() - 0.5f, random.nextFloat() - 0.5f, random.nextFloat() - 0.5f };
-            s.position = e.direction * 1.02f;
-            s.velocity = (e.direction + jitter * 0.6f) * (0.35f + e.level * 0.9f + random.nextFloat() * 0.3f);
-            s.colour = e.colour;
-            s.size = 1.5f + e.level * 3.0f;
+            Spark s;
+            s.position = dir * (1.0f + 0.3f * e);
+            s.velocity = (dir + jitter * 0.5f) * (0.3f + e * 0.9f + random.nextFloat() * 0.25f);
+            s.colour = bandColour ((float) b / (float) (numBands - 1));
+            s.size = 1.2f + e * 2.8f;
             sparks.push_back (s);
         }
     }
@@ -168,7 +205,7 @@ void SphereVisual::timerCallback()
     {
         s.position = s.position + s.velocity * dt;
         s.velocity = s.velocity * 0.985f;
-        s.life -= dt * 0.55f;
+        s.life -= dt * 0.6f;
     }
     sparks.erase (std::remove_if (sparks.begin(), sparks.end(), [] (const Spark& s) { return s.life <= 0.0f; }), sparks.end());
     repaint();
@@ -179,70 +216,65 @@ void SphereVisual::paint (juce::Graphics& g)
     auto bounds = getLocalBounds().toFloat();
     g.fillAll (deepGreen);
     const auto centre = juce::Point<float> (bounds.getCentreX(), bounds.getHeight() * 0.48f);
+    const float baseRadius = (float) juce::jmin (getWidth(), getHeight()) * 0.22f;
+    const float pulse = 1.0f + energy * 0.06f + std::sin (breathe) * 0.012f;
 
-    // A soft glow behind the sphere that swells with the stream.
-    const float glowR = juce::jmin (bounds.getWidth(), bounds.getHeight()) * (0.35f + energy * 0.12f);
-    juce::ColourGradient glow (colours::panelRaised.withAlpha (0.55f * fadeIn), centre.x, centre.y, deepGreen.withAlpha (0.0f),
+    // Glow behind the sphere, swelling with the stream.
+    const float glowR = baseRadius * (1.7f + energy * 0.5f);
+    juce::ColourGradient glow (colours::panelRaised.withAlpha (0.5f * fadeIn), centre.x, centre.y, deepGreen.withAlpha (0.0f),
                                centre.x + glowR, centre.y, true);
     g.setGradientFill (glow);
     g.fillEllipse (juce::Rectangle<float> (glowR * 2.0f, glowR * 2.0f).withCentre (centre));
 
-    const float pulse = 1.0f + energy * 0.08f + std::sin (breathe) * 0.015f;
-
-    // Arcs between the channels sounding together most, bowing through the inside of the sphere.
-    std::vector<std::tuple<float, size_t, size_t>> pairs;
-    for (size_t a = 0; a < emitters.size(); ++a)
-        for (size_t b = a + 1; b < emitters.size(); ++b)
-            if (const float strength = emitters[a].level * emitters[b].level; strength > 0.15f)
-                pairs.emplace_back (strength, a, b);
-    std::sort (pairs.begin(), pairs.end(), [] (const auto& x, const auto& y) { return std::get<0> (x) > std::get<0> (y); });
-    if (pairs.size() > 14)
-        pairs.resize (14);
-    for (const auto& [strength, a, b] : pairs)
+    // Harmonic arcs: a strong band joined to the band an octave up, through the inside.
+    const float bandsPerOctave = (float) numBands / std::log2 (highHz / lowHz);
+    std::vector<std::tuple<float, int, int>> arcs;
+    for (int b = 0; b < numBands; ++b)
+    {
+        const int up = b + juce::roundToInt (bandsPerOctave);
+        if (up < numBands)
+            if (const float s = bands[(size_t) b] * bands[(size_t) up]; s > 0.2f)
+                arcs.emplace_back (s, b, up);
+    }
+    std::sort (arcs.begin(), arcs.end(), [] (const auto& x, const auto& y) { return std::get<0> (x) > std::get<0> (y); });
+    if (arcs.size() > 10)
+        arcs.resize (10);
+    for (const auto& [strength, a, b] : arcs)
     {
         juce::Path arc;
         float ds = 1.0f;
         for (int t = 0; t <= 20; ++t)
         {
             const float u = (float) t / 20.0f;
-            Vec3 p = emitters[a].direction * (1.0f - u) + emitters[b].direction * u;
-            p = p * (pulse * (1.0f - 0.5f * std::sin (u * juce::MathConstants<float>::pi))); // dip towards the centre
+            Vec3 p = bandDirs[(size_t) a] * (1.0f - u) + bandDirs[(size_t) b] * u;
+            p = p * (pulse * (1.0f - 0.5f * std::sin (u * juce::MathConstants<float>::pi)));
             const auto pt = project (rotate (p), ds);
             if (t == 0)
                 arc.startNewSubPath (pt);
             else
                 arc.lineTo (pt);
         }
-        g.setColour (emitters[a].colour.interpolatedWith (emitters[b].colour, 0.5f).withAlpha (juce::jmin (0.4f, strength * 0.6f) * fadeIn));
-        g.strokePath (arc, juce::PathStrokeType (0.8f + strength * 1.6f));
+        const auto colour = bandColour ((float) a / (float) (numBands - 1))
+                                .interpolatedWith (bandColour ((float) b / (float) (numBands - 1)), 0.5f);
+        g.setColour (colour.withAlpha (juce::jmin (0.45f, strength * 0.6f) * fadeIn));
+        g.strokePath (arc, juce::PathStrokeType (0.8f + strength * 1.8f));
     }
 
-    // The sphere's body: a faint lit ball so it reads as solid.
-    {
-        float ds = 1.0f;
-        const auto c = project ({ 0.0f, 0.0f, 0.0f }, ds);
-        const float radius = (float) juce::jmin (getWidth(), getHeight()) * 0.22f * pulse;
-        juce::ColourGradient body (colours::green.withAlpha (0.16f * fadeIn), c.x - radius * 0.35f, c.y - radius * 0.4f,
-                                   colours::panel.withAlpha (0.05f * fadeIn), c.x + radius, c.y + radius, true);
-        g.setGradientFill (body);
-        g.fillEllipse (juce::Rectangle<float> (radius * 2.0f, radius * 2.0f).withCentre (c));
-        g.setColour (colours::green.withAlpha (0.18f * fadeIn));
-        g.drawEllipse (juce::Rectangle<float> (radius * 2.0f, radius * 2.0f).withCentre (c), 1.0f);
-    }
-
-    // The sphere: dots, brighter on the near side.
+    // The sphere: every dot pushed out by the energy of its band (its height), tinted by it.
     for (const auto& dot : lattice)
     {
-        const auto p = rotate (dot * pulse);
+        const float e = bandEnergyAt (dot.y);
+        const auto p = rotate (dot * (pulse * (1.0f + 0.3f * e)));
         float ds = 1.0f;
         const auto pt = project (p, ds);
         const float near = juce::jlimit (0.0f, 1.0f, 0.5f - p.z * 0.5f);
-        const float size = 1.4f + near * 2.0f;
-        g.setColour (colours::green.withAlpha ((0.18f + near * 0.62f) * fadeIn));
+        const float size = (1.5f + near * 1.8f + e * 2.2f) * ds;
+        const auto tint = colours::green.interpolatedWith (bandColour ((dot.y + 1.0f) * 0.5f), juce::jmin (1.0f, 0.25f + e));
+        g.setColour (tint.withAlpha ((0.22f + near * 0.55f + e * 0.25f) * fadeIn));
         g.fillEllipse (pt.x - size * 0.5f, pt.y - size * 0.5f, size, size);
     }
 
-    // Sparks, far ones first so near ones draw on top.
+    // Sparks, far ones first.
     std::vector<std::pair<float, const Spark*>> order;
     order.reserve (sparks.size());
     for (const auto& s : sparks)
@@ -257,26 +289,35 @@ void SphereVisual::paint (juce::Graphics& g)
         g.fillEllipse (pt.x - size * 0.5f, pt.y - size * 0.5f, size, size);
     }
 
-    // Each channel's spot on the sphere, and its name when it's loud and facing us.
+    // Name the three strongest frequencies, where they face us.
+    std::array<int, numBands> strongest {};
+    std::iota (strongest.begin(), strongest.end(), 0);
+    std::partial_sort (strongest.begin(), strongest.begin() + 3, strongest.end(),
+                       [this] (int x, int y) { return bands[(size_t) x] > bands[(size_t) y]; });
     g.setFont (juce::FontOptions (11.0f, juce::Font::bold));
-    for (const auto& e : emitters)
+    for (int k = 0; k < 3; ++k)
     {
-        const auto p = rotate (e.direction * pulse);
+        const int b = strongest[(size_t) k];
+        const float e = bands[(size_t) b];
+        const auto p = rotate (bandDirs[(size_t) b] * (pulse * (1.0f + 0.3f * e)));
+        if (e < 0.45f || p.z > 0.3f)
+            continue;
         float ds = 1.0f;
         const auto pt = project (p, ds);
-        const float size = (3.0f + e.level * 7.0f) * ds;
-        g.setColour (e.colour.withAlpha ((0.35f + e.level * 0.65f) * fadeIn));
-        g.fillEllipse (pt.x - size * 0.5f, pt.y - size * 0.5f, size, size);
-        if (e.level > 0.45f && p.z < 0.2f)
-        {
-            g.setColour (colours::text.withAlpha ((e.level - 0.3f) * fadeIn));
-            g.drawText (e.name, juce::Rectangle<float> (pt.x + size, pt.y - 8.0f, 120.0f, 16.0f), juce::Justification::centredLeft);
-        }
+        g.setColour (bandColour ((float) b / (float) (numBands - 1)).withAlpha (juce::jmin (1.0f, e) * fadeIn));
+        g.drawText (formatHz (bandHz (b)), juce::Rectangle<float> (pt.x + 8.0f, pt.y - 8.0f, 90.0f, 16.0f), juce::Justification::centredLeft);
     }
 
-    g.setColour (colours::dim.withAlpha (0.7f * fadeIn));
     g.setFont (juce::FontOptions (12.0f));
-    g.drawText ("StreamRack   -   click anywhere or press Esc to return", bounds.removeFromBottom (36.0f),
+    auto footer = bounds.removeFromBottom (36.0f);
+    g.setColour (colours::dim.withAlpha (0.7f * fadeIn));
+    g.drawText ("StreamRack   -   lows at the bottom, highs at the top   -   click anywhere or press Esc to return", footer,
                 juce::Justification::centred);
+    if (quietFor > 1.0f)
+    {
+        g.setColour (colours::dim.withAlpha (0.8f * fadeIn));
+        g.setFont (juce::FontOptions (14.0f));
+        g.drawText ("Waiting for sound...", bounds.removeFromBottom (40.0f), juce::Justification::centred);
+    }
 }
 } // namespace sr::ui

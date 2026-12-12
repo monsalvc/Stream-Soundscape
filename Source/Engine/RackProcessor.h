@@ -4,6 +4,7 @@
 #include "Leveler.h"
 #include "LoudnessMeter.h"
 #include "PluginHost.h"
+#include "AnalyserFeed.h"
 #include "MonitorFeed.h"
 #include "Recorder.h"
 
@@ -80,6 +81,7 @@ public:
 
     // The same mix, for listening on a second device (the Mac's speakers or headphones).
     MonitorFeed monitor;
+    AnalyserFeed analyser; // the mix for the spectrum view
     std::atomic<float> streamPeak { 0.0f }; // the finished mix, for automatic recording; reset after reading
 
     //==========================================================================

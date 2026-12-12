@@ -1,21 +1,24 @@
 #pragma once
 
-#include "Console/WingProtocol.h"
 #include "Widgets.h"
+#include <juce_dsp/juce_dsp.h>
 
 namespace sr::ui
 {
-// The hidden view behind the StreamRack logo: the mix as a slowly turning sphere. Each console
-// channel sits on its surface (placed left-right by its pan in the stream) and throws sparks of
-// its colour outward while it has sound; channels sounding together are joined by arcs through
-// the middle. The sphere breathes with the stream's loudness. Click or press Esc to leave.
+// The hidden view behind the StreamRack logo: the stream's sound as a slowly turning sphere.
+// The sphere is the spectrum: lows at the bottom pole, highs at the top, each band in its own
+// colour. Where a band has energy the surface swells and throws sparks of its colour, and a strong
+// band is joined to its octave by an arc, so harmonics show up as links. The whole sphere breathes
+// with the stream's loudness. Click or press Esc to leave.
 class SphereVisual : public juce::Component, private juce::Timer
 {
 public:
     SphereVisual();
 
-    std::function<wing::ConsoleState()> getConsole; // the WING channels, if connected
-    std::function<float()> getLoudnessLufs;          // the stream's momentary loudness
+    std::function<int (float*, int)> pullAudio; // mono stream mix since the last call
+    std::function<double()> getSampleRate;
+    std::function<float()> getLoudnessLufs; // momentary loudness
+    std::function<void (bool)> onRunning;    // asks the engine to feed (or stop feeding) audio
     std::function<void()> onClose;
 
     void start();
@@ -33,15 +36,6 @@ private:
         Vec3 operator* (float k) const { return { x * k, y * k, z * k }; }
     };
 
-    struct Emitter
-    {
-        Vec3 direction; // unit vector from the centre
-        juce::Colour colour;
-        juce::String name;
-        float level = 0.0f; // 0..1, smoothed
-        float spawn = 0.0f; // spark budget
-    };
-
     struct Spark
     {
         Vec3 position, velocity;
@@ -49,15 +43,31 @@ private:
         float life = 1.0f, size = 2.0f;
     };
 
+    static constexpr int fftOrder = 11, fftSize = 1 << fftOrder, numBands = 48;
+    static constexpr float lowHz = 40.0f, highHz = 16000.0f;
+
     void timerCallback() override;
-    void updateEmitters();
+    void analyse();
+    float bandEnergyAt (float y) const; // y: -1 (bottom, lows) .. 1 (top, highs)
+    juce::Colour bandColour (float t) const; // t: 0 (lows) .. 1 (highs)
+    float bandHz (int band) const;
     juce::Point<float> project (Vec3 p, float& depthScale) const;
     Vec3 rotate (Vec3 p) const;
 
-    std::vector<Emitter> emitters;
+    juce::dsp::FFT fft { fftOrder };
+    juce::dsp::WindowingFunction<float> window { (size_t) fftSize, juce::dsp::WindowingFunction<float>::hann };
+    std::vector<float> history = std::vector<float> ((size_t) fftSize, 0.0f); // latest samples, oldest first
+    std::vector<float> fftData = std::vector<float> ((size_t) fftSize * 2, 0.0f);
+    std::vector<float> incoming = std::vector<float> (8192, 0.0f);
+    std::array<float, numBands> bands {};   // 0..1 per band, with ballistics
+    std::array<Vec3, numBands> bandDirs {};  // each band's spot on the sphere
+    std::array<float, numBands> spawn {};
+
     std::vector<Spark> sparks;
-    std::vector<Vec3> lattice; // the sphere's dots
-    float spin = 0.0f, breathe = 0.0f, energy = 0.0f, fadeIn = 0.0f;
+    std::vector<Vec3> lattice;
+    float spin = 0.0f, breathe = 0.0f, energy = 0.0f, fadeIn = 0.0f, quietFor = 0.0f;
+    bool demoSound = false; // STREAMRACK_DEMO_SOUND: a made-up signal, for previews without audio
+    double demoPhase[4] {};
     juce::Random random;
 };
 } // namespace sr::ui
