@@ -82,6 +82,16 @@ MainComponent::MainComponent (RackProcessor& r, juce::AudioDeviceManager& dm, ju
     addChildComponent (busPanel);
     addAndMakeVisible (master);
     consolePanel.onConnectClicked = [this] { showConnectDialog(); };
+
+    // Hidden: click the logo for the mix as a sphere.
+    sphere.getConsole = [this] { return wingClient.getState(); };
+    sphere.getLoudnessLufs = [this] { return rack.loudness.momentary.load(); };
+    sphere.onClose = [this]
+    {
+        sphere.stop();
+        sphere.setVisible (false);
+    };
+    addChildComponent (sphere);
     busPanel.onUseDante = [this]
     {
         const auto error = devices::useDanteVirtualSoundcard (deviceManager);
@@ -147,6 +157,8 @@ void MainComponent::resized()
     const bool narrowBar = getWidth() < 900;
     const bool masterAlongBottom = getWidth() < 1100 || getHeight() - topBarHeight < MasterPanel::minimumColumnHeight;
 
+    sphere.setBounds (getLocalBounds());
+
     auto r = getLocalBounds();
     auto bar = r.removeFromTop (topBarHeight).reduced (10, 7);
 
@@ -196,6 +208,16 @@ void MainComponent::resized()
 
     busPanel.setBounds (r);
     consolePanel.setBounds (r);
+}
+
+void MainComponent::mouseUp (const juce::MouseEvent& e)
+{
+    if (logoArea.contains (e.getPosition()) && ! sphere.isVisible())
+    {
+        sphere.setVisible (true);
+        sphere.toFront (true);
+        sphere.start();
+    }
 }
 
 //==============================================================================

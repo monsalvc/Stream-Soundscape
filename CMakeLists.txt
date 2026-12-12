@@ -61,6 +61,7 @@ target_sources(StreamRack PRIVATE
     Source/UI/MainComponent.cpp
     Source/UI/BusPanel.cpp
     Source/UI/ConsolePanel.cpp
+    Source/UI/SphereVisual.cpp
     Source/UI/MasterPanel.cpp
     Source/UI/PluginUi.cpp)
 

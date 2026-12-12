@@ -6,6 +6,7 @@
 #include "Engine/AutoRecord.h"
 #include "Engine/MonitorOutput.h"
 #include "MasterPanel.h"
+#include "SphereVisual.h"
 #include <juce_audio_utils/juce_audio_utils.h>
 #include <juce_cryptography/juce_cryptography.h>
 
@@ -27,6 +28,7 @@ public:
 
     void paint (juce::Graphics&) override;
     void resized() override;
+    void mouseUp (const juce::MouseEvent&) override; // the logo opens the sphere view
 
     // Audio, Plugins and Scenes live in the Mac menu bar at the top of the screen.
     juce::StringArray getMenuBarNames() override;
@@ -95,6 +97,8 @@ private:
     std::unique_ptr<wing::WingSimulator> demoConsole;
     wing::WingClient wingClient;
     ConsolePanel consolePanel;
+
+    SphereVisual sphere; // behind the logo
 
     bool locked = false, wingView = false;
     int statusCountdown = 0, danteCheckCountdown = 0;
