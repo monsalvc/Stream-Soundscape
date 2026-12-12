@@ -24,6 +24,8 @@ public:
 
     std::function<void (float db)> onSendLevel;
     std::function<void (bool on)> onSendOn;
+    std::function<void (float pan)> onSendPan; // -100..100, the channel's pan in the stream bus
+    void setPanAvailable (bool); // only bus targets have a send pan
     std::function<void()> onLockedClick; // touched while editing isn't allowed
 
     // Choosing channels for a group: a click adds or removes the strip instead of moving it.
@@ -34,9 +36,9 @@ private:
     wing::SourceState source;
     int index = 0;
     float meterDb = -100.0f;
-    bool editable = false, dragging = false, groupMode = false, groupMember = false;
-    float dragStartDb = 0.0f;
-    juce::Rectangle<int> faderArea, onArea;
+    bool editable = false, dragging = false, panDragging = false, groupMode = false, groupMember = false, panAvailable = true;
+    float dragStartDb = 0.0f, dragStartPan = 0.0f;
+    juce::Rectangle<int> faderArea, onArea, panArea;
 };
 
 // The stream bus itself as a master strip: its fader, stereo meter and mute. When editing is

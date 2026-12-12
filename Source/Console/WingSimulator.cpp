@@ -58,12 +58,15 @@ void WingSimulator::addDefaults()
         addInt (p + "/col", 1, 1);
         addFloat (p + "/fdr", 0.0f);
         addInt (p + "/mute", 0);
+        addFloat (p + "/pan", 0.0f);
         for (int b = 1; b <= numBuses; ++b)
         {
             const auto send = p + "/send/" + juce::String (b);
             addFloat (send + "/lvl", minusInf);
             addInt (send + "/on", 0);
             addEnum (send + "/mode", "POST");
+            addFloat (send + "/pan", 0.0f);
+            addInt (send + "/plink", 1);
         }
         for (int m = 1; m <= numMains; ++m)
         {
@@ -112,6 +115,10 @@ void WingSimulator::addDefaults()
         params[p + "/send/14/lvl"].f = s.send;
         params[p + "/send/14/on"].i = s.on ? 1 : 0;
         params[p + "/send/14/mode"].s = s.mode;
+        // A few panned sources, like a real band (choir and keys spread, guitar a little right).
+        const float pans[] = { 0, 0, 0, -15, 15, -60, 60, 25, -30, 30, 0, 0, 0, 0, 0, 0 };
+        if (s.index < 16)
+            params[p + "/pan"].f = pans[s.index];
     }
     const char* busNames[] = { "Wedge 1", "Wedge 2", "Wedge 3", "IEM Band", "IEM Vox", "", "", "", "", "",
                                "Reverb", "Delay", "Lobby", "STREAM", "Hearing", "Record" };

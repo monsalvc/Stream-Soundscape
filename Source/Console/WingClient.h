@@ -32,6 +32,7 @@ public:
     // Stream-only changes, sent to the console in the background. The state updates at once.
     void setSendLevel (int source, float db);
     void setSendOn (int source, bool on);
+    void setSendPan (int source, float pan); // -100..100; unlinks the send from the channel pan
     void setTargetFader (float db);
     void setTargetMute (bool mute);
 

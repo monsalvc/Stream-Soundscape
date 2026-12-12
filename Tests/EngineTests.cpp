@@ -804,6 +804,15 @@ void testWingClient()
     });
     check (retargeted, "wing client: switching the stream bus re-reads sends", client.getState().sources[0].sendLevel);
 
+    // Pan: the send follows the channel pan until it's moved here, then it's the stream's own.
+    console.setFloat ("/ch/1/pan", -40.0f);
+    check (waitFor ([&] { auto st = client.getState(); return st.sources[0].panLinked && std::abs (st.sources[0].streamPan() + 40.0f) < 0.01f; }, 2000),
+           "wing client: linked send shows the channel's pan", client.getState().sources[0].streamPan());
+    client.setSendPan (0, 25.0f);
+    check (waitFor ([&] { return console.getInt ("/ch/1/send/3/plink") == 0 && std::abs (console.getFloat ("/ch/1/send/3/pan") - 25.0f) < 0.01f; }, 2000)
+               && std::abs (console.getFloat ("/ch/1/pan") + 40.0f) < 0.01f,
+           "wing client: moving the stream pan unlinks the send and leaves the house pan alone", console.getFloat ("/ch/1/send/3/pan"));
+
     // Stream-only changes reach the console; the channel's own fader and mute are left alone.
     client.setSendLevel (0, -12.5f);
     client.setSendOn (0, false);

@@ -82,6 +82,12 @@ struct SourceState
     float sendLevel = minusInf;
     bool sendOn = false;
     juce::String sendMode; // "PRE", "POST" or empty when unknown
+    float sendPan = 0.0f;   // -100 (left) .. 100 (right), the send's own pan
+    bool panLinked = false; // the send follows the channel's pan instead
+    float channelPan = 0.0f;
+
+    // The pan the stream hears: the channel's when the send is linked to it.
+    float streamPan() const { return panLinked ? channelPan : sendPan; }
 
     // Meters, dB.
     float inL = minusInf, inR = minusInf, outL = minusInf, outR = minusInf;
@@ -196,6 +202,8 @@ inline bool apply (ConsoleState& state, const osc::Message& m)
                 s.fader = numericValue (m);
             else if (field == "mute")
                 s.mute = numericValue (m) > 0.5f;
+            else if (field == "pan")
+                s.channelPan = numericValue (m);
             else
                 return false;
             return true;
@@ -224,6 +232,10 @@ inline bool apply (ConsoleState& state, const osc::Message& m)
                 s.sendMode = textValue (m).toUpperCase();
             else if (leaf == "pre")
                 s.sendMode = numericValue (m) > 0.5f ? "PRE" : "POST";
+            else if (leaf == "pan")
+                s.sendPan = numericValue (m);
+            else if (leaf == "plink")
+                s.panLinked = numericValue (m) > 0.5f;
             else
                 return false;
             return true;
@@ -256,7 +268,9 @@ inline bool apply (ConsoleState& state, const osc::Message& m)
 inline juce::StringArray sendAddresses (int source, const Target& target)
 {
     const auto base = sourcePath (source) + "/" + target.sendNode();
-    return { base + "/lvl", base + "/on", base + (target.kind == Target::Kind::Bus ? "/mode" : "/pre") };
+    if (target.kind == Target::Kind::Bus)
+        return { base + "/lvl", base + "/on", base + "/mode", base + "/pan", base + "/plink" };
+    return { base + "/lvl", base + "/on", base + "/pre" };
 }
 
 // Every address StreamRack reads, so it can ask for them all after connecting.
@@ -266,7 +280,7 @@ inline juce::StringArray sourceAddresses (const Target& target)
     for (int s = 0; s < numSources; ++s)
     {
         const auto p = sourcePath (s);
-        for (const auto* f : { "/$name", "/name", "/$col", "/col", "/fdr", "/mute", "/in/conn/grp", "/in/conn/in" })
+        for (const auto* f : { "/$name", "/name", "/$col", "/col", "/fdr", "/mute", "/pan", "/in/conn/grp", "/in/conn/in" })
             a.add (p + f);
         a.addArray (sendAddresses (s, target));
     }

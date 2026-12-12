@@ -184,6 +184,47 @@ void SourceTile::paint (juce::Graphics& g)
     g.setFont (juce::FontOptions (9.0f, juce::Font::bold));
     g.drawText (source.sendMode.isNotEmpty() ? source.sendMode : juce::String ("SEND"), modeRow, juce::Justification::centredLeft);
 
+    // Pan knob, like BoxCast's: the channel's position left-right in the stream bus.
+    panArea = {};
+    if (panAvailable)
+    {
+        content.removeFromTop (2);
+        panArea = content.removeFromTop (38);
+        auto knobArea = panArea.withHeight (24).toFloat();
+        const float d = 22.0f;
+        const auto knob = knobArea.withSizeKeepingCentre (d, d);
+        const float pan = juce::jlimit (-100.0f, 100.0f, source.streamPan());
+        const float range = juce::MathConstants<float>::pi * 0.75f; // 135 degrees each way
+        const float angle = pan / 100.0f * range;
+
+        juce::Path track, value;
+        track.addCentredArc (knob.getCentreX(), knob.getCentreY(), d * 0.5f, d * 0.5f, 0.0f, -range, range, true);
+        g.setColour (colours::background);
+        g.strokePath (track, juce::PathStrokeType (3.0f));
+        if (std::abs (pan) > 0.5f)
+        {
+            value.addCentredArc (knob.getCentreX(), knob.getCentreY(), d * 0.5f, d * 0.5f, 0.0f, 0.0f, angle, true);
+            g.setColour (inMix ? colours::peach : colours::dim);
+            g.strokePath (value, juce::PathStrokeType (3.0f));
+        }
+        const auto cap = knob.reduced (4.0f);
+        juce::ColourGradient grad (juce::Colour (0xffd9e2e3), cap.getX(), cap.getY(), juce::Colour (0xff8c9c9b), cap.getX(), cap.getBottom(), false);
+        g.setGradientFill (grad);
+        g.fillEllipse (cap);
+        const auto tip = knob.getCentre() + juce::Point<float> (std::sin (angle), -std::cos (angle)) * (cap.getWidth() * 0.45f);
+        g.setColour (colours::background);
+        g.drawLine (knob.getCentreX(), knob.getCentreY(), tip.x, tip.y, 2.0f);
+
+        juce::String label = "C";
+        if (pan <= -0.5f)
+            label = "L" + juce::String (juce::roundToInt (-pan)) + "%";
+        else if (pan >= 0.5f)
+            label = "R" + juce::String (juce::roundToInt (pan)) + "%";
+        g.setColour (inMix ? colours::text : colours::dim);
+        g.setFont (juce::FontOptions (9.5f, juce::Font::bold));
+        g.drawText (label, panArea.withTrimmedTop (25), juce::Justification::centred);
+    }
+
     // Bottom: the channel's mute light (the console's) and the send's ON button (the stream only).
     auto muteLight = content.removeFromBottom (17);
     content.removeFromBottom (2);
@@ -239,6 +280,14 @@ void SourceTile::setGroupMode (bool shouldChoose, bool member)
     repaint();
 }
 
+void SourceTile::setPanAvailable (bool available)
+{
+    if (available == panAvailable)
+        return;
+    panAvailable = available;
+    repaint();
+}
+
 void SourceTile::setEditable (bool shouldEdit)
 {
     editable = shouldEdit;
@@ -255,11 +304,16 @@ void SourceTile::mouseDown (const juce::MouseEvent& e)
     }
     if (! editable)
     {
-        if (onLockedClick && (faderArea.contains (e.getPosition()) || onArea.contains (e.getPosition())))
+        if (onLockedClick && (faderArea.contains (e.getPosition()) || onArea.contains (e.getPosition()) || panArea.contains (e.getPosition())))
             onLockedClick();
         return;
     }
-    if (onArea.contains (e.getPosition()))
+    if (panArea.contains (e.getPosition()))
+    {
+        panDragging = true;
+        dragStartPan = source.streamPan();
+    }
+    else if (onArea.contains (e.getPosition()))
     {
         if (onSendOn)
             onSendOn (! source.sendOn);
@@ -275,17 +329,26 @@ void SourceTile::mouseDrag (const juce::MouseEvent& e)
 {
     if (dragging && editable && onSendLevel)
         onSendLevel (draggedDb (dragStartDb, e.getDistanceFromDragStartY(), faderArea));
+    if (panDragging && editable && onSendPan)
+    {
+        // Drag right or up for right, left or down for left; about 1 % per pixel.
+        const float moved = (float) (e.getDistanceFromDragStartX() - e.getDistanceFromDragStartY());
+        onSendPan (juce::jlimit (-100.0f, 100.0f, std::round (dragStartPan + moved)));
+    }
 }
 
 void SourceTile::mouseUp (const juce::MouseEvent&)
 {
     dragging = false;
+    panDragging = false;
 }
 
 void SourceTile::mouseDoubleClick (const juce::MouseEvent& e)
 {
     if (editable && faderArea.contains (e.getPosition()) && onSendLevel)
         onSendLevel (0.0f);
+    if (editable && panArea.contains (e.getPosition()) && onSendPan)
+        onSendPan (0.0f); // centre
 }
 
 //==============================================================================
@@ -441,6 +504,7 @@ ConsolePanel::ConsolePanel (wing::WingClient& c, juce::PropertiesFile& s) : clie
         auto* tile = tiles.add (new SourceTile());
         tile->onSendLevel = [this, i] (float db) { client.setSendLevel (i, db); };
         tile->onSendOn = [this, i] (bool on) { client.setSendOn (i, on); };
+        tile->onSendPan = [this, i] (float pan) { client.setSendPan (i, pan); };
         tile->onLockedClick = [this] { showLockedReason(); };
         tile->onGroupToggle = [this, i]
         {
@@ -796,7 +860,10 @@ void ConsolePanel::timerCallback()
         changed = changed || show != shown[(size_t) i];
         shown[(size_t) i] = show;
         if (show)
+        {
+            tiles[i]->setPanAvailable (state.target.kind == wing::Target::Kind::Bus);
             tiles[i]->update (state.sources[(size_t) i], i);
+        }
     }
     if (changed || state.status != lastStatus)
     {

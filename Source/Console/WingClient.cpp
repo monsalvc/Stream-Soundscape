@@ -118,6 +118,23 @@ void WingClient::setSendOn (int source, bool on)
     queueChange (sourcePath (source) + "/" + state.target.sendNode() + "/on", osc::Arg::ofInt (on ? 1 : 0));
 }
 
+void WingClient::setSendPan (int source, float pan)
+{
+    const juce::ScopedLock sl (lock);
+    if (state.status == ConsoleState::Status::Off || source < 0 || source >= numSources || state.target.kind != Target::Kind::Bus)
+        return;
+    auto& s = state.sources[(size_t) source];
+    const auto base = sourcePath (source) + "/" + state.target.sendNode();
+    if (s.panLinked)
+    {
+        // The send follows the channel (house) pan: make the stream's pan its own first.
+        s.panLinked = false;
+        queueChange (base + "/plink", osc::Arg::ofInt (0));
+    }
+    s.sendPan = juce::jlimit (-100.0f, 100.0f, pan);
+    queueChange (base + "/pan", osc::Arg::ofFloat (s.sendPan));
+}
+
 void WingClient::setTargetFader (float db)
 {
     const juce::ScopedLock sl (lock);

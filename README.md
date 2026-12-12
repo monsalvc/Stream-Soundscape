@@ -198,7 +198,8 @@ right.
   hear: it's muted (**MUTE!**) or it's a post-fader send with the channel fader down. **OFF** under
   the fader means the send is switched off.
 - **Changing the stream mix:** while the console is connected, drag a send fader (double-click for
-  0 dB), switch a send **ON**/off, or move and mute the stream bus on the master strip. These only
+  0 dB), turn a channel's **pan knob** (its left-right place in the stream bus; drag right/up or
+  left/down, double-click to centre; it follows the channel's own pan until you move it), switch a send **ON**/off, or move and mute the stream bus on the master strip. These only
   change the stream: the channel faders and mutes that the house hears stay on the console (their
   lights are display-only). Lock mode makes the view look-only.
 - **Virtual groups:** **Voices**, **Instruments** and any group made with **+ New group** show only
