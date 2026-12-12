@@ -9,8 +9,8 @@ namespace sr::ui
 // The sphere is made of rings, one per frequency band: lows at the bottom, highs at the top, each
 // in its own colour. A ring widens and brightens with its band's level, loud bands send out rings
 // that grow away from the sphere as they fade, and a strong band is joined to its octave by an arc,
-// so harmonics show up as links. The whole sphere breathes with the stream's loudness. Click or
-// press Esc to leave.
+// so harmonics show up as links. The whole sphere breathes with the stream's loudness. Drag to turn
+// it, scroll to zoom; a click or Esc leaves.
 class SphereVisual : public juce::Component, private juce::Timer
 {
 public:
@@ -26,7 +26,10 @@ public:
     void stop();
 
     void paint (juce::Graphics&) override;
+    void mouseDown (const juce::MouseEvent&) override;
+    void mouseDrag (const juce::MouseEvent&) override;
     void mouseUp (const juce::MouseEvent&) override;
+    void mouseWheelMove (const juce::MouseEvent&, const juce::MouseWheelDetails&) override;
     bool keyPressed (const juce::KeyPress&) override;
 
 private:
@@ -67,6 +70,10 @@ private:
     std::vector<Ripple> ripples;
     juce::Path ringPath (int band, float scale, float& nearness) const;
     float spin = 0.0f, breathe = 0.0f, energy = 0.0f, fadeIn = 0.0f, quietFor = 0.0f;
+    // Turning it by hand: drag to rotate (it keeps spinning a little after you let go), scroll to zoom.
+    float tilt = 0.28f, spinVelocity = 0.0f, tiltVelocity = 0.0f, zoom = 1.0f;
+    bool dragging = false, dragged = false;
+    juce::Point<float> lastDrag;
     bool demoSound = false; // STREAMRACK_DEMO_SOUND: a made-up signal, for previews without audio
     double demoPhase[4] {};
     juce::Random random;

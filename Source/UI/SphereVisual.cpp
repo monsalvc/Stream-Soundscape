@@ -46,10 +46,39 @@ void SphereVisual::stop()
         onRunning (false);
 }
 
+void SphereVisual::mouseDown (const juce::MouseEvent& e)
+{
+    dragging = true;
+    dragged = false;
+    lastDrag = e.position;
+    spinVelocity = tiltVelocity = 0.0f;
+    setMouseCursor (juce::MouseCursor::DraggingHandCursor);
+}
+
+void SphereVisual::mouseDrag (const juce::MouseEvent& e)
+{
+    const auto delta = e.position - lastDrag;
+    lastDrag = e.position;
+    dragged = dragged || e.getDistanceFromDragStart() > 4;
+    constexpr float perPixel = 0.008f;
+    spin += delta.x * perPixel;
+    tilt = juce::jlimit (-1.45f, 1.45f, tilt + delta.y * perPixel);
+    // Remember the hand's speed so the sphere carries on a little after it's let go.
+    spinVelocity = delta.x * perPixel * 60.0f;
+    tiltVelocity = delta.y * perPixel * 60.0f;
+}
+
 void SphereVisual::mouseUp (const juce::MouseEvent&)
 {
-    if (onClose)
+    dragging = false;
+    setMouseCursor (juce::MouseCursor::NormalCursor);
+    if (! dragged && onClose) // a plain click leaves; a drag just turns the sphere
         onClose();
+}
+
+void SphereVisual::mouseWheelMove (const juce::MouseEvent&, const juce::MouseWheelDetails& wheel)
+{
+    zoom = juce::jlimit (0.5f, 2.2f, zoom * std::exp (wheel.deltaY * 0.6f));
 }
 
 bool SphereVisual::keyPressed (const juce::KeyPress& key)
@@ -151,13 +180,13 @@ SphereVisual::Vec3 SphereVisual::rotate (Vec3 p) const
 {
     const float c = std::cos (spin), s = std::sin (spin);
     Vec3 q { p.x * c + p.z * s, p.y, -p.x * s + p.z * c };
-    const float tilt = 0.28f, ct = std::cos (tilt), st = std::sin (tilt);
+    const float ct = std::cos (tilt), st = std::sin (tilt);
     return { q.x, q.y * ct - q.z * st, q.y * st + q.z * ct };
 }
 
 juce::Point<float> SphereVisual::project (Vec3 p, float& depthScale) const
 {
-    const float radius = (float) juce::jmin (getWidth(), getHeight()) * 0.22f;
+    const float radius = (float) juce::jmin (getWidth(), getHeight()) * 0.22f * zoom;
     const float camera = 3.2f;
     depthScale = camera / (camera + p.z);
     return { (float) getWidth() * 0.5f + p.x * radius * depthScale, (float) getHeight() * 0.48f - p.y * radius * depthScale };
@@ -194,7 +223,16 @@ void SphereVisual::timerCallback()
     analyse();
     const float lufs = demoSound ? -18.0f : (getLoudnessLufs ? getLoudnessLufs() : -70.0f);
     energy += (juce::jlimit (0.0f, 1.0f, (lufs + 50.0f) / 40.0f) - energy) * 0.1f;
-    spin += dt * (0.1f + energy * 0.2f);
+    if (! dragging)
+    {
+        // Let a flick carry on and slow down, then drift back to turning slowly by itself.
+        spin += spinVelocity * dt;
+        tilt = juce::jlimit (-1.45f, 1.45f, tilt + tiltVelocity * dt);
+        spinVelocity *= 0.96f;
+        tiltVelocity *= 0.96f;
+        const float autoSpin = 0.1f + energy * 0.2f;
+        spin += dt * autoSpin * juce::jlimit (0.0f, 1.0f, 1.0f - std::abs (spinVelocity) / 1.5f);
+    }
     breathe += dt * 1.6f;
 
     // Loud bands send out rings that grow away from the sphere.
@@ -222,7 +260,7 @@ void SphereVisual::paint (juce::Graphics& g)
     auto bounds = getLocalBounds().toFloat();
     g.fillAll (deepGreen);
     const auto centre = juce::Point<float> (bounds.getCentreX(), bounds.getHeight() * 0.48f);
-    const float baseRadius = (float) juce::jmin (getWidth(), getHeight()) * 0.22f;
+    const float baseRadius = (float) juce::jmin (getWidth(), getHeight()) * 0.22f * zoom;
     const float pulse = 1.0f + energy * 0.06f + std::sin (breathe) * 0.012f;
 
     // Glow behind the sphere, swelling with the stream.
@@ -308,7 +346,7 @@ void SphereVisual::paint (juce::Graphics& g)
     g.setFont (juce::FontOptions (12.0f));
     auto footer = bounds.removeFromBottom (36.0f);
     g.setColour (colours::dim.withAlpha (0.7f * fadeIn));
-    g.drawText ("StreamRack   -   lows at the bottom, highs at the top   -   click anywhere or press Esc to return", footer,
+    g.drawText ("StreamRack   -   lows at the bottom, highs at the top   -   drag to turn, scroll to zoom   -   click or Esc to return", footer,
                 juce::Justification::centred);
     if (quietFor > 1.0f)
     {
