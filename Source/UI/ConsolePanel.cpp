@@ -38,13 +38,14 @@ namespace
         g.fillRoundedRectangle (fill, 2.0f);
     }
 
-    // Console-style fader law: more travel around 0 dB, -oo at the bottom.
+    // The WING's own fader scale: 10, 5, 0, -5, -10, -20, -30 evenly spaced (an eighth of the travel
+    // each), then -40, -50, -60 and -oo at half that spacing.
     float faderPosition (float db)
     {
-        static const std::pair<float, float> points[] = { { -144.0f, 0.0f }, { -60.0f, 0.04f }, { -50.0f, 0.1f },
-                                                          { -40.0f, 0.17f }, { -30.0f, 0.27f }, { -20.0f, 0.4f },
-                                                          { -10.0f, 0.56f }, { -5.0f, 0.66f },  { 0.0f, 0.76f },
-                                                          { 5.0f, 0.88f },   { 10.0f, 1.0f } };
+        static const std::pair<float, float> points[] = { { -144.0f, 0.0f },  { -60.0f, 0.0625f }, { -50.0f, 0.125f },
+                                                          { -40.0f, 0.1875f }, { -30.0f, 0.25f },   { -20.0f, 0.375f },
+                                                          { -10.0f, 0.5f },    { -5.0f, 0.625f },   { 0.0f, 0.75f },
+                                                          { 5.0f, 0.875f },    { 10.0f, 1.0f } };
         if (db <= points[0].first)
             return 0.0f;
         for (size_t i = 1; i < std::size (points); ++i)
@@ -81,29 +82,20 @@ namespace
     void drawFader (juce::Graphics& g, juce::Rectangle<int> area, float db, juce::Colour capLine, bool active, bool scale)
     {
         auto r = area.toFloat().reduced (0.0f, 8.0f); // room for half a cap at each end
-        constexpr float labelW = 18.0f; // dB numbers down the left when there's a scale
+        constexpr float labelW = 12.0f; // room for the 0 mark
         const float trackX = scale ? r.getX() + labelW + (r.getWidth() - labelW) * 0.5f : r.getCentreX();
         g.setColour (colours::background);
         g.fillRoundedRectangle (trackX - 2.5f, r.getY() - 2.0f, 5.0f, r.getHeight() + 4.0f, 2.5f);
 
         if (scale)
         {
-            for (const auto& [mark, label] : { std::pair { 10.0f, "+10" }, { 5.0f, "+5" }, { 0.0f, "0" }, { -5.0f, "-5" },
-                                               { -10.0f, "-10" }, { -15.0f, "-15" }, { -20.0f, "-20" }, { -30.0f, "-30" },
-                                               { -40.0f, "-40" }, { -50.0f, "-50" }, { -60.0f, "-60" }, { -144.0f, "-oo" } })
-            {
-                // Unity (0 dB) stands out: brighter, bold, and a full-width line across the track.
-                const bool unity = juce::exactlyEqual (mark, 0.0f);
-                const float y = r.getBottom() - r.getHeight() * faderPosition (mark);
-                g.setColour (unity ? colours::text : colours::dim.withAlpha (0.75f));
-                g.setFont (juce::FontOptions (unity ? 10.0f : 8.5f, unity ? juce::Font::bold : juce::Font::plain));
-                g.drawText (label, juce::Rectangle<float> ((float) area.getX(), y - 6.0f, labelW - 2.0f, 12.0f),
-                            juce::Justification::centredRight);
-                if (unity)
-                    g.drawHorizontalLine ((int) y, area.getX() + labelW, (float) area.getRight());
-                else
-                    g.drawHorizontalLine ((int) y, area.getX() + labelW, trackX - 6.0f);
-            }
+            // Only unity (0 dB) is marked, as on a console: bold, with a line right across the track.
+            // The exact level is shown in numbers under the fader.
+            const float y = r.getBottom() - r.getHeight() * faderPosition (0.0f);
+            g.setColour (colours::text);
+            g.setFont (juce::FontOptions (10.0f, juce::Font::bold));
+            g.drawText ("0", juce::Rectangle<float> ((float) area.getX(), y - 6.0f, labelW - 2.0f, 12.0f), juce::Justification::centredRight);
+            g.drawHorizontalLine ((int) y, area.getX() + labelW, (float) area.getRight());
         }
 
         // Cap: a raised block with a line across the middle.
