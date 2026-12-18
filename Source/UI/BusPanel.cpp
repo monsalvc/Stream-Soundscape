@@ -52,6 +52,19 @@ void PairButton::paintButton (juce::Graphics& g, bool highlighted, bool down)
 //==============================================================================
 BusPanel::BusPanel (RackProcessor& r) : rack (r)
 {
+    eqEditor.onBandChange = [this] (int band, wing::EqBand b)
+    {
+        if (onEqBand)
+            onEqBand (band, b);
+    };
+    eqEditor.onEqOn = [this] (bool on)
+    {
+        if (onEqOn)
+            onEqOn (on);
+    };
+    eqEditor.onClose = [this] { eqEditor.setVisible (false); };
+    addChildComponent (eqEditor);
+
     if (auto* p = dynamic_cast<juce::AudioParameterChoice*> (rack.state.getParameter (masterId ("busSrc"))))
         for (int i = 0; i < p->choices.size(); ++i)
             input.addItem (pairPrefix + p->choices[i], i + 1);
@@ -92,9 +105,45 @@ BusPanel::BusPanel (RackProcessor& r) : rack (r)
     addAndMakeVisible (meterR);
 }
 
+void BusPanel::setWingBus (bool connected, const wing::MixEq& eq, const wing::Target& target, const juce::String& name)
+{
+    const bool changed = connected != wingConnected || eq.on != wingEq.on || eq.known != wingEq.known;
+    wingConnected = connected;
+    wingEq = eq;
+    eqEditor.update (eq, target, name);
+    eqEditor.setEditable (connected && ! locked);
+    if (! connected && eqEditor.isVisible())
+        eqEditor.setVisible (false);
+    if (changed)
+        repaint (flowArea);
+}
+
+void BusPanel::mouseDown (const juce::MouseEvent& e)
+{
+    if (wingConnected && eqTab.contains (e.position))
+    {
+        eqEditor.setVisible (! eqEditor.isVisible());
+        if (eqEditor.isVisible())
+        {
+            layoutEqEditor();
+            eqEditor.toFront (false);
+        }
+    }
+}
+
+void BusPanel::layoutEqEditor()
+{
+    // Over the leveler, reaching down over the signal flow and, in a short window, up into the
+    // input box: the curve needs room to be dragged comfortably.
+    const int bottom = card.getBottom();
+    const int top = juce::jmax (card.getY(), juce::jmin (levelerArea.getY(), bottom - 340));
+    eqEditor.setBounds (card.getX(), top, card.getWidth(), bottom - top);
+}
+
 void BusPanel::setLocked (bool shouldLock)
 {
     locked = shouldLock;
+    eqEditor.setEditable (wingConnected && ! locked);
     input.setEnabled (! locked);
     for (auto* b : picks)
         b->setEnabled (! locked);
@@ -351,8 +400,27 @@ void BusPanel::paint (juce::Graphics& g)
             const bool endPoint = i == 0 || i == steps.size() - 1;
             g.setColour (endPoint ? colours::accent.darker (0.5f) : colours::panelRaised);
             g.fillRoundedRectangle (chip, 5.0f);
+            auto label = chip;
+            if (i == 0)
+            {
+                // The WING's own bus EQ, attached to the input while the console is connected.
+                eqTab = {};
+                if (wingConnected)
+                {
+                    eqTab = label.removeFromRight (juce::jmin (36.0f, chip.getWidth() * 0.4f)).reduced (3.0f);
+                    const bool lit = wingEq.on;
+                    g.setColour (lit ? colours::green : colours::background);
+                    g.fillRoundedRectangle (eqTab, 4.0f);
+                    g.setColour (lit ? colours::green.brighter (0.2f) : colours::outline);
+                    g.drawRoundedRectangle (eqTab.reduced (0.5f), 4.0f, 1.0f);
+                    g.setColour (lit ? colours::onAccent : colours::dim);
+                    g.setFont (juce::FontOptions (10.5f, juce::Font::bold));
+                    g.drawText (wingEq.known ? "EQ" : "EQ..", eqTab, juce::Justification::centred);
+                    g.setFont (juce::FontOptions (11.0f, juce::Font::bold));
+                }
+            }
             g.setColour (colours::text);
-            g.drawFittedText (steps[i], chip.toNearestInt(), juce::Justification::centred, 1);
+            g.drawFittedText (steps[i], label.toNearestInt(), juce::Justification::centred, 1);
             x += chipW;
             if (i < steps.size() - 1)
             {
@@ -442,6 +510,8 @@ void BusPanel::resized()
         a.removeFromLeft (16);
         trim.setBounds (a.removeFromLeft (80).withHeight (juce::jmin (90, a.getHeight())));
     }
+    if (eqEditor.isVisible())
+        layoutEqEditor();
 }
 
 void BusPanel::layoutPicks()

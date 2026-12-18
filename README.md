@@ -28,7 +28,9 @@ bus; the views only change what you see. The color controls (leveler, compressor
 and loudness) stay on screen in both.
 
 - **Bus:** the stream bus coming in over Dante: pick its Dante pair, trim it, watch the leveler and
-  the signal flow. This is the audio StreamRack colors and sends to Wirecast.
+  the signal flow. This is the audio StreamRack colors and sends to Wirecast. While the WING is
+  connected, the **Input** step of the signal flow has an **EQ** tab (lit when the bus EQ is on):
+  click it to open the stream bus's WING EQ over the leveler, the same editor as in WING Mix.
 - **WING Mix:** the WING channels that feed the stream bus, read from the console over the network
   and shown as a condensed fader bank (see "Watching and adjusting the WING mix" below).
 

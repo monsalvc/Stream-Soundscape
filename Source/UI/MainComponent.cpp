@@ -104,6 +104,8 @@ MainComponent::MainComponent (RackProcessor& r, juce::AudioDeviceManager& dm, ju
         sphere.setVisible (false);
     };
     addChildComponent (sphere);
+    busPanel.onEqBand = [this] (int band, wing::EqBand b) { wingClient.setTargetEqBand (band, b); };
+    busPanel.onEqOn = [this] (bool on) { wingClient.setTargetEqOn (on); };
     busPanel.onUseDante = [this]
     {
         const auto error = devices::useDanteVirtualSoundcard (deviceManager);
@@ -246,7 +248,12 @@ void MainComponent::timerCallback()
         rack.state.getParameter (masterId ("busMode"))->setValueNotifyingHost (1.0f);
 
     if (! wingView)
+    {
         busPanel.tick();
+        const auto console = wingClient.getState();
+        busPanel.setWingBus (console.status == wing::ConsoleState::Status::Connected, console.targetMix().eq, console.target,
+                             console.targetMix().name);
+    }
     updateAutoRecord();
     master.tick();
 

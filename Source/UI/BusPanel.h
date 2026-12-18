@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Engine/RackProcessor.h"
+#include "BusEqEditor.h"
 #include "Widgets.h"
 
 namespace sr::ui
@@ -36,10 +37,18 @@ public:
     std::function<void()> onUseDante;
     void tick();
 
+    // The WING's stream bus, while StreamRack is connected to the console: an EQ tab on the
+    // Input step of the signal flow opens the bus's own EQ over the leveler.
+    void setWingBus (bool connected, const wing::MixEq&, const wing::Target&, const juce::String& name);
+    std::function<void (int band, wing::EqBand)> onEqBand;
+    std::function<void (bool on)> onEqOn;
+
     void paint (juce::Graphics&) override;
     void resized() override;
+    void mouseDown (const juce::MouseEvent&) override;
 
 private:
+    void layoutEqEditor();
     int selectedPair() const;
     void refreshPairNames();
     void renameCurrentPair();
@@ -65,5 +74,10 @@ private:
     std::unique_ptr<Apvts::ComboBoxAttachment> inputAttachment;
 
     juce::Rectangle<int> card, inputArea, inputLabelArea, levelerArea, flowArea, picksArea;
+
+    bool wingConnected = false;
+    wing::MixEq wingEq;
+    juce::Rectangle<float> eqTab;
+    BusEqEditor eqEditor;
 };
 } // namespace sr::ui
