@@ -48,7 +48,6 @@ public:
     void mouseDown (const juce::MouseEvent&) override;
 
 private:
-    void layoutEqEditor();
     int selectedPair() const;
     void refreshPairNames();
     void renameCurrentPair();

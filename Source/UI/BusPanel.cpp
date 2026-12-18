@@ -62,7 +62,12 @@ BusPanel::BusPanel (RackProcessor& r) : rack (r)
         if (onEqOn)
             onEqOn (on);
     };
-    eqEditor.onClose = [this] { eqEditor.setVisible (false); };
+    eqEditor.onClose = [this]
+    {
+        eqEditor.setVisible (false);
+        resized();
+        repaint();
+    };
     addChildComponent (eqEditor);
 
     if (auto* p = dynamic_cast<juce::AudioParameterChoice*> (rack.state.getParameter (masterId ("busSrc"))))
@@ -113,7 +118,11 @@ void BusPanel::setWingBus (bool connected, const wing::MixEq& eq, const wing::Ta
     eqEditor.update (eq, target, name);
     eqEditor.setEditable (connected && ! locked);
     if (! connected && eqEditor.isVisible())
+    {
         eqEditor.setVisible (false);
+        resized();
+        repaint();
+    }
     if (changed)
         repaint (flowArea);
 }
@@ -123,21 +132,9 @@ void BusPanel::mouseDown (const juce::MouseEvent& e)
     if (wingConnected && eqTab.contains (e.position))
     {
         eqEditor.setVisible (! eqEditor.isVisible());
-        if (eqEditor.isVisible())
-        {
-            layoutEqEditor();
-            eqEditor.toFront (false);
-        }
+        resized();
+        repaint();
     }
-}
-
-void BusPanel::layoutEqEditor()
-{
-    // Over the leveler, reaching down over the signal flow and, in a short window, up into the
-    // input box: the curve needs room to be dragged comfortably.
-    const int bottom = card.getBottom();
-    const int top = juce::jmax (card.getY(), juce::jmin (levelerArea.getY(), bottom - 340));
-    eqEditor.setBounds (card.getX(), top, card.getWidth(), bottom - top);
 }
 
 void BusPanel::setLocked (bool shouldLock)
@@ -439,31 +436,48 @@ void BusPanel::resized()
 {
     // Tall: input, leveler and signal flow stacked. Shorter: no signal-flow row.
     // Very short: input and leveler side by side.
+    // With the WING bus EQ open it gets its own section between the input and the leveler, and
+    // the page grows to make room for it (nothing is covered).
+    const bool eqOpen = eqEditor.isVisible();
+    constexpr int eqHeight = 340, gap = 12;
     const bool tight = getHeight() < 420;
     auto r = getLocalBounds().reduced (tight ? 10 : 24);
-    card = r.withSizeKeepingCentre (juce::jmin (r.getWidth(), 820), juce::jmin (r.getHeight(), 520));
+    card = r.withSizeKeepingCentre (juce::jmin (r.getWidth(), 820), juce::jmin (r.getHeight(), 520 + (eqOpen ? eqHeight + gap : 0)));
     auto c = card;
-    constexpr int gap = 12;
 
     flowArea = {};
-    if (c.getHeight() >= 400)
+    if (c.getHeight() - (eqOpen ? eqHeight + gap : 0) >= 400)
     {
         flowArea = c.removeFromBottom (70);
         c.removeFromBottom (gap);
     }
 
-    if (c.getHeight() < 260 && c.getWidth() >= 480)
+    juce::Rectangle<int> eqArea;
+    const auto takeEq = [&]
     {
+        if (eqOpen)
+        {
+            eqArea = c.removeFromBottom (juce::jlimit (220, eqHeight, c.getHeight() - 180));
+            c.removeFromBottom (gap);
+        }
+    };
+
+    if (c.getHeight() - (eqOpen ? eqHeight + gap : 0) < 260 && c.getWidth() >= 480)
+    {
+        // Short window: the EQ goes along the bottom, input and leveler side by side above it.
+        takeEq();
         levelerArea = c.removeFromRight (c.getWidth() / 2 - gap / 2);
         c.removeFromRight (gap);
         inputArea = c;
     }
     else
     {
-        levelerArea = c.removeFromBottom (juce::jlimit (110, 150, c.getHeight() / 2 - gap));
+        levelerArea = c.removeFromBottom (juce::jlimit (110, 150, (c.getHeight() - (eqOpen ? eqHeight + gap : 0)) / 2 - gap));
         c.removeFromBottom (gap);
+        takeEq();
         inputArea = c;
     }
+    eqEditor.setBounds (eqArea);
 
     auto a = inputArea.reduced (16, 0).withTrimmedTop (22).withTrimmedBottom (10);
     sourceArea = a.removeFromTop (24);
@@ -510,8 +524,6 @@ void BusPanel::resized()
         a.removeFromLeft (16);
         trim.setBounds (a.removeFromLeft (80).withHeight (juce::jmin (90, a.getHeight())));
     }
-    if (eqEditor.isVisible())
-        layoutEqEditor();
 }
 
 void BusPanel::layoutPicks()
