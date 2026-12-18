@@ -81,6 +81,17 @@ namespace rbj
     }
 } // namespace rbj
 
+// The filter's gain at a frequency, in dB (for drawing EQ curves).
+inline double magnitudeDb (const BiquadCoeffs& c, double freq, double fs)
+{
+    const double w = juce::MathConstants<double>::twoPi * freq / fs;
+    const double cw = std::cos (w), sw = std::sin (w), c2 = std::cos (2 * w), s2 = std::sin (2 * w);
+    const double nr = c.b0 + c.b1 * cw + c.b2 * c2, ni = -(c.b1 * sw + c.b2 * s2);
+    const double dr = 1.0 + c.a1 * cw + c.a2 * c2, di = -(c.a1 * sw + c.a2 * s2);
+    const double num = nr * nr + ni * ni, den = dr * dr + di * di;
+    return 10.0 * std::log10 (juce::jmax (1.0e-20, num) / juce::jmax (1.0e-20, den));
+}
+
 // Transposed direct form II biquad.
 struct Biquad
 {

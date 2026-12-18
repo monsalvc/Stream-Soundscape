@@ -97,12 +97,50 @@ struct SourceState
     bool feedsTarget() const { return sendOn && ! mute && sendLevel > -90.0f && (sendMode == "PRE" || fader > -90.0f); }
 };
 
+// The WING's standard EQ on a bus, matrix or main: a low shelf, six parametric bands and a high
+// shelf, each with gain (-15..15 dB), frequency (20..20000 Hz) and Q (0.44..10).
+// Addresses: <mix>/eq/on, then <mix>/eq/<band><g|f|q> with band l, 1..6, h (e.g. /bus/5/eq/3f).
+constexpr int numEqBands = 8;
+constexpr float eqMinGain = -15.0f, eqMaxGain = 15.0f, eqMinFreq = 20.0f, eqMaxFreq = 20000.0f, eqMinQ = 0.44f, eqMaxQ = 10.0f;
+
+inline juce::String eqBandId (int band) // 0 = low shelf, 1..6 parametric, 7 = high shelf
+{
+    return band == 0 ? juce::String ("l") : band == numEqBands - 1 ? juce::String ("h") : juce::String (band);
+}
+
+inline int eqBandFromId (juce::juce_wchar c)
+{
+    if (c == 'l')
+        return 0;
+    if (c == 'h')
+        return numEqBands - 1;
+    if (c >= '1' && c <= '6')
+        return (int) (c - '0');
+    return -1;
+}
+
+struct EqBand
+{
+    float gain = 0.0f, freq = 1000.0f, q = 1.0f;
+};
+
+struct MixEq
+{
+    bool on = false;
+    bool known = false; // the console has answered for this EQ
+    std::array<EqBand, numEqBands> bands {
+        EqBand { 0.0f, 80.0f, 0.7f },   EqBand { 0.0f, 150.0f, 1.0f }, EqBand { 0.0f, 300.0f, 1.0f },
+        EqBand { 0.0f, 600.0f, 1.0f },  EqBand { 0.0f, 1200.0f, 1.0f }, EqBand { 0.0f, 2500.0f, 1.0f },
+        EqBand { 0.0f, 5000.0f, 1.0f }, EqBand { 0.0f, 10000.0f, 0.7f } };
+};
+
 struct MixState
 {
     juce::String name;
     float fader = minusInf;
     bool mute = false;
     float outL = minusInf, outR = minusInf;
+    MixEq eq;
 };
 
 struct ConsoleState
@@ -243,12 +281,37 @@ inline bool apply (ConsoleState& state, const osc::Message& m)
         return false;
     }
 
-    if ((kind == "bus" || kind == "main") && parts.size() == 3)
+    if ((kind == "bus" || kind == "main") && (parts.size() == 3 || (parts.size() == 4 && field == "eq")))
     {
         const bool bus = kind == "bus";
         if (index < 1 || index > (bus ? numBuses : numMains))
             return false;
         auto& mix = bus ? state.buses[(size_t) (index - 1)] : state.mains[(size_t) (index - 1)];
+        if (parts.size() == 4)
+        {
+            // EQ: on, or <band><g|f|q>.
+            const auto& leaf = parts[3];
+            mix.eq.known = true;
+            if (leaf == "on")
+            {
+                mix.eq.on = numericValue (m) > 0.5f;
+                return true;
+            }
+            const int band = leaf.length() == 2 ? eqBandFromId (leaf[0]) : -1;
+            if (band < 0)
+                return false;
+            auto& b = mix.eq.bands[(size_t) band];
+            const float v = numericValue (m);
+            if (leaf[1] == 'g')
+                b.gain = v;
+            else if (leaf[1] == 'f')
+                b.freq = v;
+            else if (leaf[1] == 'q')
+                b.q = v;
+            else
+                return false;
+            return true;
+        }
         if (field == "name")
         {
             if (shown || mix.name.isEmpty())
@@ -284,6 +347,16 @@ inline juce::StringArray sourceAddresses (const Target& target)
             a.add (p + f);
         a.addArray (sendAddresses (s, target));
     }
+    return a;
+}
+
+// The stream target's EQ: read for the target only (the change subscription covers the rest).
+inline juce::StringArray eqAddresses (const Target& target)
+{
+    juce::StringArray a { target.path() + "/eq/on" };
+    for (int b = 0; b < numEqBands; ++b)
+        for (const auto* p : { "g", "f", "q" })
+            a.add (target.path() + "/eq/" + eqBandId (b) + p);
     return a;
 }
 

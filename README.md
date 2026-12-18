@@ -210,6 +210,12 @@ right.
   left/down, double-click to centre; it follows the channel's own pan until you move it), switch a send **ON**/off, or move and mute the stream bus on the master strip. These only
   change the stream: the channel faders and mutes that the house hears stay on the console (their
   lights are display-only). Lock mode makes the view look-only.
+- **Stream bus EQ:** the **EQ** button under BUS OUT on the master strip (lit while the EQ is on)
+  opens the stream bus's own EQ on the WING: a low shelf (L), six bands (1-6) and a high shelf (H),
+  drawn as a curve. Drag a dot sideways for frequency and up or down for gain, scroll on it for Q
+  (width), double-click it for 0 dB. **EQ ON** switches the whole EQ, **Flat** sets every gain to
+  0 dB, **Done** closes it. It's the same EQ as on the console, so either place can change it. Only
+  the stream bus has it, so the house mix is never affected. Lock mode makes it look-only.
 - **Virtual groups:** **Voices**, **Instruments** and any group made with **+ New group** show only
   the channels you put in them, from anywhere on the console. To fill a group, select its tile, click
   **Choose channels**, click the strips that belong (a tick marks members; click again to take one

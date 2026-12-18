@@ -76,6 +76,24 @@ void WingSimulator::addDefaults()
             addInt (send + "/pre", 0);
         }
     }
+    const auto addEq = [&] (const juce::String& mix)
+    {
+        addInt (mix + "/eq/on", 0);
+        const MixEq defaults;
+        for (int band = 0; band < numEqBands; ++band)
+        {
+            const auto& d = defaults.bands[(size_t) band];
+            const auto base = mix + "/eq/" + eqBandId (band);
+            addFloat (base + "g", d.gain);
+            addFloat (base + "f", d.freq);
+            addFloat (base + "q", d.q);
+        }
+    };
+    for (int b = 1; b <= numBuses; ++b)
+        addEq ("/bus/" + juce::String (b));
+    for (int m = 1; m <= numMains; ++m)
+        addEq ("/main/" + juce::String (m));
+
     for (int b = 1; b <= numBuses; ++b)
     {
         addText ("/bus/" + juce::String (b) + "/name", {});
@@ -124,6 +142,12 @@ void WingSimulator::addDefaults()
                                "Reverb", "Delay", "Lobby", "STREAM", "Hearing", "Record" };
     for (int b = 0; b < numBuses; ++b)
         params["/bus/" + juce::String (b + 1) + "/name"].s = busNames[b];
+
+    // The stream bus already has a gentle EQ: a high-pass-like low cut and a little presence.
+    params["/bus/14/eq/on"].i = 1;
+    params["/bus/14/eq/lg"].f = -4.0f;
+    params["/bus/14/eq/3g"].f = -2.0f;
+    params["/bus/14/eq/5g"].f = 2.0f;
 }
 
 //==============================================================================

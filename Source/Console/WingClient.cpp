@@ -154,6 +154,35 @@ void WingClient::setTargetMute (bool mute)
     queueChange (state.target.path() + "/mute", osc::Arg::ofInt (mute ? 1 : 0));
 }
 
+void WingClient::setTargetEqOn (bool on)
+{
+    const juce::ScopedLock sl (lock);
+    if (state.status == ConsoleState::Status::Off)
+        return;
+    state.targetMix().eq.on = on;
+    queueChange (state.target.path() + "/eq/on", osc::Arg::ofInt (on ? 1 : 0));
+}
+
+void WingClient::setTargetEqBand (int band, EqBand b)
+{
+    const juce::ScopedLock sl (lock);
+    if (state.status == ConsoleState::Status::Off || band < 0 || band >= numEqBands)
+        return;
+    b.gain = juce::jlimit (eqMinGain, eqMaxGain, b.gain);
+    b.freq = juce::jlimit (eqMinFreq, eqMaxFreq, b.freq);
+    b.q = juce::jlimit (eqMinQ, eqMaxQ, b.q);
+    auto& current = state.targetMix().eq.bands[(size_t) band];
+    const auto base = state.target.path() + "/eq/" + eqBandId (band);
+    // Only what changed goes out, so a drag in frequency doesn't resend gain and Q.
+    if (! juce::exactlyEqual (current.gain, b.gain))
+        queueChange (base + "g", osc::Arg::ofFloat (b.gain));
+    if (! juce::exactlyEqual (current.freq, b.freq))
+        queueChange (base + "f", osc::Arg::ofFloat (b.freq));
+    if (! juce::exactlyEqual (current.q, b.q))
+        queueChange (base + "q", osc::Arg::ofFloat (b.q));
+    current = b;
+}
+
 void WingClient::run()
 {
     juce::DatagramSocket control, meters;
@@ -175,6 +204,7 @@ void WingClient::run()
         target = state.target;
     }
     queue (mixAddresses());
+    queue (eqAddresses (target));
     queue (sourceAddresses (target));
 
     const auto started = nowMs();
@@ -198,6 +228,7 @@ void WingClient::run()
         {
             const juce::ScopedLock sl (lock);
             target = state.target;
+            queue (eqAddresses (target));
             for (int s = 0; s < numSources; ++s)
                 queue (sendAddresses (s, target));
         }
@@ -215,6 +246,7 @@ void WingClient::run()
         if (now - lastRefresh >= 30000)
         {
             queue (mixAddresses());
+            queue (eqAddresses (target));
             queue (sourceAddresses (target));
             lastRefresh = now;
             inputNamesAsked.clear();
@@ -338,6 +370,7 @@ void WingClient::run()
         {
             // Back after a dropout: read everything again.
             queue (mixAddresses());
+            queue (eqAddresses (target));
             queue (sourceAddresses (target));
         }
         wasConnected = connected;

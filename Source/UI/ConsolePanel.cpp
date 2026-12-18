@@ -388,6 +388,11 @@ void MixTile::paint (juce::Graphics& g)
     g.setFont (juce::FontOptions (9.5f, juce::Font::bold));
     g.drawText (meters ? "BUS OUT" : "NO METERS", content.removeFromTop (16), juce::Justification::centredLeft);
 
+    // The bus's own EQ on the console: lit when it's on; click to open it.
+    eqArea = content.removeFromTop (20);
+    drawButtonLight (g, eqArea, mix.eq.known ? "EQ" : "EQ ...", mix.eq.on, colours::green.darker (0.3f));
+    content.removeFromTop (4);
+
     muteArea = content.removeFromBottom (20);
     drawButtonLight (g, muteArea, "MUTE", mix.mute, colours::red);
     content.removeFromBottom (3 + 12);
@@ -413,6 +418,12 @@ void MixTile::setEditable (bool shouldEdit)
 
 void MixTile::mouseDown (const juce::MouseEvent& e)
 {
+    if (eqArea.contains (e.getPosition()))
+    {
+        if (onEqClick)
+            onEqClick();
+        return;
+    }
     if (! editable)
     {
         if (onLockedClick && (faderArea.contains (e.getPosition()) || muteArea.contains (e.getPosition())))
@@ -485,6 +496,17 @@ ConsolePanel::ConsolePanel (wing::WingClient& c, juce::PropertiesFile& s) : clie
     mixTile.onFader = [this] (float db) { client.setTargetFader (db); };
     mixTile.onMute = [this] (bool mute) { client.setTargetMute (mute); };
     mixTile.onLockedClick = [this] { showLockedReason(); };
+    mixTile.onEqClick = [this]
+    {
+        eqEditor.setVisible (! eqEditor.isVisible());
+        if (eqEditor.isVisible())
+            eqEditor.toFront (false);
+    };
+    eqEditor.onBandChange = [this] (int band, wing::EqBand b) { client.setTargetEqBand (band, b); };
+    eqEditor.onEqOn = [this] (bool on) { client.setTargetEqOn (on); };
+    eqEditor.onClose = [this] { eqEditor.setVisible (false); };
+    eqEditor.onLockedClick = [this] { showLockedReason(); };
+    addChildComponent (eqEditor);
 
     lockedNote.setJustificationType (juce::Justification::centred);
     lockedNote.setFont (juce::FontOptions (12.5f, juce::Font::bold));
@@ -542,6 +564,7 @@ void ConsolePanel::updateEditable()
     for (auto* t : tiles)
         t->setEditable (edit);
     mixTile.setEditable (edit);
+    eqEditor.setEditable (edit);
 }
 
 juce::String ConsolePanel::lockedReason() const
@@ -878,6 +901,9 @@ void ConsolePanel::timerCallback()
 
     mixTile.update (state.targetMix(), state.target, state.metersFlowing);
     mixTile.setVisible (state.status == wing::ConsoleState::Status::Connected);
+    eqEditor.update (state.targetMix().eq, state.target, state.targetMix().name);
+    if (! mixTile.isVisible())
+        eqEditor.setVisible (false);
     repaint (statusArea);
     repaint (hintArea);
 }
@@ -1014,6 +1040,7 @@ void ConsolePanel::resized()
     r.removeFromRight (6);
     lockedNote.setBounds (r.withHeight (32).reduced (40, 0).withY (r.getY() + 40));
     viewport.setBounds (r);
+    eqEditor.setBounds (r);
     layoutTiles();
 }
 

@@ -9,6 +9,7 @@
 #include "Engine/MonitorFeed.h"
 #include "Engine/AutoRecord.h"
 #include "Console/ChannelGroups.h"
+#include "Console/EqCurve.h"
 #include <juce_audio_utils/juce_audio_utils.h>
 #include <cstdio>
 
@@ -109,6 +110,23 @@ void testEq()
     check (std::abs (sineGainDb (sr::rbj::lowShelf (fs, 100, -6.0), 30) + 6.0) < 0.5, "eq: -6 dB low shelf well below corner", sineGainDb (sr::rbj::lowShelf (fs, 100, -6.0), 30));
     check (std::abs (sineGainDb (sr::rbj::highShelf (fs, 8000, 4.0), 18000) - 4.0) < 0.5, "eq: +4 dB high shelf above corner", sineGainDb (sr::rbj::highShelf (fs, 8000, 4.0), 18000));
     check (sineGainDb (sr::rbj::highPass (fs, 100, 0.7071), 25) < -20.0, "eq: high-pass rejects 2 octaves below", sineGainDb (sr::rbj::highPass (fs, 100, 0.7071), 25));
+}
+
+void testEqCurve()
+{
+    // The drawn response matches the filter's real gain, and the bus EQ curve adds up its bands.
+    const auto c = sr::rbj::peak (fs, 1000, 1.0, 6.0);
+    check (std::abs (sr::magnitudeDb (c, 1000, fs) - sineGainDb (c, 1000)) < 0.1, "eq curve: magnitude matches a measured sine", sr::magnitudeDb (c, 1000, fs));
+
+    sr::wing::MixEq eq;
+    eq.on = true;
+    eq.bands[0] = { 4.0f, 100.0f, 0.7f };  // low shelf +4
+    eq.bands[4] = { -3.0f, 2500.0f, 2.0f }; // a dip at 2.5 kHz
+    check (std::abs (sr::wing::eqResponseDb (eq, 25.0) - 4.0) < 0.3, "eq curve: low shelf reaches its gain below the corner", sr::wing::eqResponseDb (eq, 25.0));
+    check (std::abs (sr::wing::eqResponseDb (eq, 2500.0) + 3.0) < 0.2, "eq curve: peak band hits its gain at its frequency", sr::wing::eqResponseDb (eq, 2500.0));
+    check (std::abs (sr::wing::eqResponseDb (eq, 12000.0)) < 0.3, "eq curve: flat where no band reaches", sr::wing::eqResponseDb (eq, 12000.0));
+    eq.on = false;
+    check (std::abs (sr::wing::eqResponseDb (eq, 25.0)) < 1e-9, "eq curve: flat when the EQ is off", 0);
 }
 
 void testCompressor()
@@ -866,6 +884,33 @@ void testWingClient()
     const auto after = client.getState();
     check (std::abs (after.sources[0].sendLevel + 12.5f) < 0.01f && after.targetMix().mute, "wing client: state agrees after the echo", after.sources[0].sendLevel);
 
+    // The stream bus's own EQ: read from the console, follows changes there, and edits go back.
+    console.setInt ("/bus/3/eq/on", 1);
+    console.setFloat ("/bus/3/eq/lg", 4.0f);
+    console.setFloat ("/bus/3/eq/2f", 350.0f);
+    check (waitFor ([&]
+           {
+               const auto eq = client.getState().targetMix().eq;
+               return eq.known && eq.on && std::abs (eq.bands[0].gain - 4.0f) < 0.01f && std::abs (eq.bands[2].freq - 350.0f) < 0.5f;
+           }, 2000),
+           "wing client: reads the stream bus EQ (on, low shelf gain, band 2 frequency)", client.getState().targetMix().eq.bands[0].gain);
+    {
+        auto band = client.getState().targetMix().eq.bands[6];
+        band.gain = -3.5f;
+        band.freq = 4000.0f;
+        band.q = 20.0f; // beyond the console's range: limited to 10
+        client.setTargetEqBand (6, band);
+        client.setTargetEqOn (false);
+    }
+    check (waitFor ([&]
+           {
+               return std::abs (console.getFloat ("/bus/3/eq/6g") + 3.5f) < 0.01f && std::abs (console.getFloat ("/bus/3/eq/6f") - 4000.0f) < 0.5f
+                      && std::abs (console.getFloat ("/bus/3/eq/6q") - 10.0f) < 0.01f && console.getInt ("/bus/3/eq/on") == 0;
+           }, 2000),
+           "wing client: EQ edits reach the stream bus (band 6, Q limited, EQ off)", console.getFloat ("/bus/3/eq/6g"));
+    check (std::abs (console.getFloat ("/bus/14/eq/6g")) < 0.01f && std::abs (console.getFloat ("/bus/3/eq/lg") - 4.0f) < 0.01f,
+           "wing client: EQ edits leave other buses and bands alone", console.getFloat ("/bus/14/eq/6g"));
+
     // Discovery finds the simulated console.
     const auto found = WingClient::discover (800, console.getPorts().discovery, "127.0.0.1");
     check (found.size() == 1 && found[0].name == "StreamRack demo", "wing: discovery finds the console", (double) found.size());
@@ -1098,6 +1143,7 @@ int main()
     testAutoRecord();
     testChannelGroups();
     testWingProtocol();
+    testEqCurve();
     testWingClient();
     std::printf ("\n%s (%d failure%s)\n", failures == 0 ? "ALL PASSED" : "FAILED", failures, failures == 1 ? "" : "s");
     return failures == 0 ? 0 : 1;

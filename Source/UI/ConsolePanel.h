@@ -2,6 +2,7 @@
 
 #include "Console/ChannelGroups.h"
 #include "Console/WingClient.h"
+#include "BusEqEditor.h"
 #include "Widgets.h"
 
 namespace sr::ui
@@ -57,13 +58,14 @@ public:
     std::function<void (float db)> onFader;
     std::function<void (bool mute)> onMute;
     std::function<void()> onLockedClick;
+    std::function<void()> onEqClick; // opens the bus EQ (looking is allowed even when locked)
 
 private:
     wing::MixState mix;
     wing::Target target;
     bool meters = false, editable = false, dragging = false;
     float meterL = -100.0f, meterR = -100.0f, dragStartDb = 0.0f;
-    juce::Rectangle<int> faderArea, muteArea;
+    juce::Rectangle<int> faderArea, muteArea, eqArea;
 };
 
 // A tile in the WING Mix sidebar: a bank of channels or a virtual group, with a mini meter per
@@ -133,6 +135,7 @@ private:
     juce::OwnedArray<NavTile> navTiles;
     juce::Rectangle<int> navArea;
     MixTile mixTile;
+    BusEqEditor eqEditor; // over the strips while open
     juce::OwnedArray<SourceTile> tiles;
     juce::Component tileContainer;
     juce::Viewport viewport;

@@ -35,6 +35,9 @@ public:
     void setSendPan (int source, float pan); // -100..100; unlinks the send from the channel pan
     void setTargetFader (float db);
     void setTargetMute (bool mute);
+    // The stream target's own EQ on the console (stream-only: the house never hears this bus).
+    void setTargetEqOn (bool on);
+    void setTargetEqBand (int band, EqBand); // values are limited to the console's ranges
 
     // What the console has been answering, for troubleshooting: counts, a summary of what was
     // understood, and the most recent raw messages.
