@@ -242,6 +242,34 @@ on real WINGs, check that the names, sends and meters match the console's own sc
 Set things up, save a scene, then click **Lock** and choose a PIN. Volunteers get the simple view
 (meters, loudness, faders and scene recall). **Unlock** asks for the PIN.
 
+### 7. Remote control from an iPad or phone (network)
+
+Walk around the campus, listen on whatever device is in your hand, and adjust from there.
+Choose **Audio → Remote control on the network**. StreamRack shows the address to open (for
+example `http://192.168.1.20:8080`) in Safari or Chrome on any iPad, phone or laptop on the same
+network; **Audio → Remote address...** shows it again. It stays on until it's switched off there.
+
+- **Everything on one page.** On an iPad: the WING stream mix (the sends to the stream bus, the bus
+  fader and mute, virtual groups) with the stream bus EQ under it, and StreamRack's own controls on
+  the right (input source and channels, trim, leveler, compressor, insert on/off, limiter, output
+  fader, loudness). On a phone the same three parts are tabs.
+- **Record** starts and stops recording on the Mac (the files are saved there, as usual).
+- **Listen** plays the stream on the device, about a second behind, with **FX | DRY** to compare it
+  with the bus as it arrived. Tap Listen once to start (phones need a tap before they play sound).
+  On an iPhone, iOS 17 or later plays it even with the silent switch on.
+- **Who can change what.** Anyone on the network can watch and listen. Changing anything needs the
+  Lock PIN (tap **PIN**); each device remembers it until the PIN is changed on the Mac. While
+  StreamRack is locked on the Mac, the remote can only watch and start or stop recording. Five wrong
+  PINs in a minute make it wait a minute.
+- The remote never touches the house mix: on the WING it changes only the sends to the stream bus
+  and the stream bus itself, the same things the WING Mix view can change.
+- Tip: in Safari, **Share → Add to Home Screen** gives the remote its own icon.
+
+It's plain HTTP on the local network (port 8080, or the next free one), meant for the church's own
+network rather than the internet. If the page doesn't open, check that the device is on the same
+network as the Mac (not a guest network that keeps devices apart) and that the Mac's firewall allows
+StreamRack.
+
 ## Building from source
 
 Requires CMake 3.22+ and Xcode (or the Command Line Tools). JUCE 8 is downloaded automatically.
@@ -278,8 +306,9 @@ To use an existing JUCE checkout instead of downloading it, pass `-DSTREAMRACK_J
 | `Source/Engine/MonitorFeed.h`, `MonitorOutput.*` | Listening on the Mac's own output, separate from the main output |
 | `Source/Engine/Params.*` | Every parameter, its range and its default |
 | `Source/Console/*` | WING network protocol (OSC control, binary meters, discovery), the client, and a simulated WING |
+| `Source/Remote/*`, `Resources/remote.html` | The network remote: a small HTTP server, its API (state, actions, PIN), the Listen feed and the web page |
 | `Source/UI/*` | Main window, Bus view, WING Mix view, master panel, plugin windows |
-| `Tests/EngineTests.cpp` | Headless tests: loudness against EBU reference signals, limiter ceiling, EQ, compressor, leveler, pitch correction accuracy/stability/latency, Bus mode and channel routing, state, and the full device path with simulated Dante/SoundGrid-style devices (channel counts, 44.1-96 kHz, 32-1024 sample buffers), and the WING client against the simulated console |
+| `Tests/EngineTests.cpp` | Headless tests: loudness against EBU reference signals, limiter ceiling, EQ, compressor, leveler, pitch correction accuracy/stability/latency, Bus mode and channel routing, state, and the full device path with simulated Dante/SoundGrid-style devices (channel counts, 44.1-96 kHz, 32-1024 sample buffers), the WING client against the simulated console, and the network remote (requests, PIN, look-only when locked, Listen audio) |
 
 ## Licensing
 
@@ -294,4 +323,3 @@ VST is a trademark of Steinberg Media Technologies GmbH.
 - Per-channel presets ("Pastor lav", "Acoustic guitar")
 - Solo/PFL to the headphone output
 - Bringing back the channel-strip mode (EQ, dynamics and pitch correction per Dante channel)
-- Remote control from a tablet (OSC or a small web page)

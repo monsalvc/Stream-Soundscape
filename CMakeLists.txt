@@ -27,7 +27,9 @@ set(ENGINE_SOURCES
     Source/Engine/Recorder.cpp
     Source/Engine/MonitorOutput.cpp
     Source/Console/WingClient.cpp
-    Source/Console/WingSimulator.cpp)
+    Source/Console/WingSimulator.cpp
+    Source/Remote/HttpServer.cpp
+    Source/Remote/RemoteApi.cpp)
 
 set(COMMON_DEFINITIONS
     JUCE_PLUGINHOST_VST3=1
@@ -54,6 +56,8 @@ juce_add_gui_app(StreamRack
     PLIST_TO_MERGE "<plist><dict><key>NSLocalNetworkUsageDescription</key><string>StreamRack reads channel names, sends and meters from your mixing console over the local network.</string></dict></plist>")
 
 juce_add_binary_data(StreamRackAssets SOURCES Resources/icon.png)
+# The network remote's web page, served by the app (and by the tests).
+juce_add_binary_data(StreamRackRemotePage HEADER_NAME StreamRackRemotePage.h NAMESPACE RemotePageData SOURCES Resources/remote.html)
 
 target_sources(StreamRack PRIVATE
     ${ENGINE_SOURCES}
@@ -68,7 +72,7 @@ target_sources(StreamRack PRIVATE
 
 target_include_directories(StreamRack PRIVATE Source)
 target_compile_definitions(StreamRack PRIVATE ${COMMON_DEFINITIONS} JUCE_APPLICATION_NAME_STRING="StreamRack" JUCE_APPLICATION_VERSION_STRING="${PROJECT_VERSION}")
-target_link_libraries(StreamRack PRIVATE ${COMMON_MODULES} StreamRackAssets
+target_link_libraries(StreamRack PRIVATE ${COMMON_MODULES} StreamRackAssets StreamRackRemotePage
     juce::juce_recommended_config_flags juce::juce_recommended_warning_flags)
 
 # Link-time optimisation makes the app slightly faster but the build much slower; CI turns it off.
@@ -82,7 +86,7 @@ juce_add_console_app(StreamRackTests PRODUCT_NAME "StreamRackTests")
 target_sources(StreamRackTests PRIVATE ${ENGINE_SOURCES} Tests/EngineTests.cpp)
 target_include_directories(StreamRackTests PRIVATE Source)
 target_compile_definitions(StreamRackTests PRIVATE ${COMMON_DEFINITIONS})
-target_link_libraries(StreamRackTests PRIVATE ${COMMON_MODULES}
+target_link_libraries(StreamRackTests PRIVATE ${COMMON_MODULES} StreamRackRemotePage
     juce::juce_recommended_config_flags juce::juce_recommended_warning_flags)
 
 enable_testing()

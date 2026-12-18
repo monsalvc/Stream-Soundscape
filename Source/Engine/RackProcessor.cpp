@@ -93,6 +93,7 @@ void RackProcessor::prepareToPlay (double sampleRate, int maximumExpectedSamples
     recorder.prepare (sampleRate);
     monitor.prepareSource (sampleRate);
     analyser.prepare (sampleRate);
+    listen.prepare (sampleRate);
     masterGain.reset (sampleRate, 0.05);
     verbReturn.reset (sampleRate, 0.05);
 }
@@ -142,6 +143,7 @@ void RackProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBu
             }
         }
         analyser.push (mix.getReadPointer (0), mix.getReadPointer (1), n);
+        listen.push (mix.getReadPointer (0), mix.getReadPointer (1), dry.getReadPointer (0), dry.getReadPointer (1), n);
         if (const float p = juce::jmax (mix.getMagnitude (0, 0, n), mix.getMagnitude (1, 0, n)); p > streamPeak.load())
             streamPeak = p;
 
@@ -347,6 +349,10 @@ void RackProcessor::processChunk (const float* const* inputs, int numInputs, flo
         masterPeakL = pl;
     if (pr > masterPeakR.load())
         masterPeakR = pr;
+    if (pl > remotePeakL.load())
+        remotePeakL = pl;
+    if (pr > remotePeakR.load())
+        remotePeakR = pr;
 }
 
 //==============================================================================

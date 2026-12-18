@@ -6,6 +6,7 @@
 #include "Engine/AutoRecord.h"
 #include "Engine/MonitorOutput.h"
 #include "MasterPanel.h"
+#include "Remote/RemoteApi.h"
 #include "SphereVisual.h"
 #include <juce_audio_utils/juce_audio_utils.h>
 #include <juce_cryptography/juce_cryptography.h>
@@ -64,6 +65,8 @@ private:
     void showConnectDialog();
     void connectConsole (const juce::String& host);
     void disconnectConsole();
+    void setRemoteOn (bool on, bool showAddress);
+    void showRemoteAddress();
     void askForText (const juce::String& title, const juce::String& message, bool password,
                      std::function<void (juce::String)> onOk);
 
@@ -98,6 +101,9 @@ private:
     std::unique_ptr<wing::WingSimulator> demoConsole;
     wing::WingClient wingClient;
     ConsolePanel consolePanel;
+
+    // The network remote (a web page for iPads and phones). Declared after what it uses.
+    std::unique_ptr<remote::RemoteApi> remoteApi;
 
     SphereVisual sphere; // behind the logo
 

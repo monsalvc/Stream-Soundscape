@@ -1,0 +1,748 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#0e1d17">
+<title>StreamRack Remote</title>
+<style>
+:root {
+  --bg: #0e1d17; --panel: #142920; --raised: #1f4035; --line: #2f5648;
+  --text: #cddbde; --dim: #86a19c; --accent: #f5751c; --on-accent: #142920;
+  --sage: #64817d; --green: #9cc9b4; --amber: #fca26e; --red: #e8503a;
+}
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+html, body { margin: 0; background: var(--bg); color: var(--text);
+  font: 14px/1.3 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+body { min-height: 100vh; padding-bottom: env(safe-area-inset-bottom); -webkit-user-select: none; user-select: none; }
+button { font: inherit; color: inherit; }
+
+/* ---- Top bar ---- */
+header { position: sticky; top: 0; z-index: 10; background: var(--panel); border-bottom: 1px solid var(--line);
+  padding: 8px 12px; padding-top: max(8px, env(safe-area-inset-top)); display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.brand { font-weight: 700; letter-spacing: .02em; margin-right: 4px; }
+.brand small { display: block; font-weight: 500; color: var(--dim); font-size: 11px; }
+.pill { border: 1px solid var(--line); background: var(--raised); border-radius: 999px; padding: 6px 12px; min-height: 36px;
+  display: inline-flex; align-items: center; gap: 6px; cursor: pointer; white-space: nowrap; }
+.pill.on { background: var(--accent); color: var(--on-accent); border-color: var(--accent); font-weight: 600; }
+.pill.green { background: var(--green); color: var(--on-accent); border-color: var(--green); font-weight: 600; }
+.pill.rec.on { background: var(--red); border-color: var(--red); color: #fff; }
+.pill:disabled { opacity: .45; }
+.dot { width: 9px; height: 9px; border-radius: 50%; background: var(--dim); flex: none; }
+.dot.ok { background: var(--green); } .dot.warn { background: var(--amber); } .dot.bad { background: var(--red); }
+.spacer { flex: 1; }
+.loud { display: flex; align-items: baseline; gap: 4px; min-width: 120px; }
+.loud b { font-size: 22px; font-variant-numeric: tabular-nums; }
+.loud span { color: var(--dim); font-size: 11px; }
+.peaks { width: 90px; display: grid; gap: 3px; }
+.bar { height: 6px; background: #0b1611; border-radius: 3px; overflow: hidden; }
+.bar i { display: block; height: 100%; width: 0; background: linear-gradient(90deg, var(--green) 0 75%, var(--amber) 75% 90%, var(--red) 90%); }
+.ab { display: inline-flex; border: 1px solid var(--line); border-radius: 999px; overflow: hidden; }
+.ab button { border: 0; background: var(--raised); padding: 6px 10px; min-height: 34px; }
+.ab button.sel { background: var(--accent); color: var(--on-accent); font-weight: 700; }
+.ab button.sel.dry { background: var(--green); }
+.vol { width: 80px; accent-color: var(--accent); }
+
+/* ---- Tabs (phones) ---- */
+nav { display: none; position: sticky; top: var(--header-h, 56px); z-index: 9; background: var(--bg); border-bottom: 1px solid var(--line); }
+nav button { flex: 1; border: 0; background: none; padding: 10px; color: var(--dim); font-weight: 600; }
+nav button.sel { color: var(--accent); box-shadow: inset 0 -2px var(--accent); }
+
+/* ---- Layout ---- */
+main { display: grid; gap: 10px; padding: 10px; grid-template-columns: 1fr 370px; grid-template-rows: auto 1fr; grid-template-areas: "mix rack" "eq rack"; align-items: start; }
+#mix { grid-area: mix; } #eq { grid-area: eq; } #rack { grid-area: rack; }
+section { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 10px; min-width: 0; }
+h2 { margin: 0 0 8px; font-size: 13px; text-transform: uppercase; letter-spacing: .08em; color: var(--dim); display: flex; align-items: center; gap: 8px; }
+h2 .spacer { flex: 1; }
+@media (max-width: 1099px) { main { grid-template-columns: 1fr 1fr; grid-template-areas: "mix mix" "eq rack"; } .bands { grid-template-columns: repeat(4, 1fr); } }
+@media (max-width: 759px) {
+  nav { display: flex; }
+  main { display: block; padding: 8px; }
+  main > section { display: none; }
+  main > section.show { display: block; }
+  .peaks, .brand small { display: none; }
+  .loud { min-width: 0; } .loud b { font-size: 18px; }
+  #mixNote, #eqTarget { display: none; }
+  .strip { height: max(300px, calc(100vh - 300px)); }
+}
+
+/* ---- Console strips ---- */
+.chips { display: flex; gap: 6px; overflow-x: auto; margin-bottom: 8px; }
+.chips button { border: 1px solid var(--line); background: var(--raised); border-radius: 999px; padding: 5px 12px; white-space: nowrap; }
+.chips button.sel { background: var(--accent); color: var(--on-accent); border-color: var(--accent); font-weight: 600; }
+.mixrow { display: flex; gap: 8px; align-items: stretch; }
+.strips { display: flex; gap: 6px; overflow-x: auto; flex: 1; padding-bottom: 4px; scroll-snap-type: x proximity; }
+.strip { flex: none; width: 70px; background: var(--raised); border: 1px solid var(--line); border-radius: 8px; padding: 4px;
+  display: flex; flex-direction: column; gap: 4px; height: 340px; scroll-snap-align: start; }
+.strip.feeds { border-color: rgba(156, 201, 180, .7); }
+.strip.bus { width: 92px; border-color: var(--accent); }
+.scribble { border-radius: 4px; padding: 3px 4px; height: 38px; overflow: hidden; }
+.scribble small { display: block; font-size: 9px; font-weight: 700; opacity: .85; }
+.scribble b { display: block; font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.strip .tag { font-size: 10px; color: var(--dim); text-align: center; height: 14px; white-space: nowrap; overflow: hidden; }
+.strip .tag.muted { color: var(--red); font-weight: 700; }
+.toggle { white-space: nowrap; border: 1px solid var(--line); background: #0b1611; border-radius: 5px; padding: 5px 0; font-size: 11px; font-weight: 700; color: var(--dim); }
+.toggle.on { background: var(--green); color: var(--on-accent); border-color: var(--green); }
+.toggle.mute.on { background: var(--red); color: #fff; border-color: var(--red); }
+.fader { position: relative; flex: 1; touch-action: none; cursor: ns-resize; }
+.fader .track { position: absolute; left: 50%; top: 8px; bottom: 8px; width: 4px; margin-left: -10px; background: #0b1611; border-radius: 2px; }
+.fader .meter { position: absolute; left: 50%; top: 8px; bottom: 8px; width: 5px; margin-left: 8px; background: #0b1611; border-radius: 2px; overflow: hidden; }
+.fader .meter i { position: absolute; left: 0; right: 0; bottom: 0; background: var(--green); }
+.fader .cap { position: absolute; left: 50%; width: 34px; height: 18px; margin: -9px 0 0 -25px; border-radius: 4px;
+  background: linear-gradient(#d9e3e3, #8fa3a0); box-shadow: 0 2px 4px rgba(0,0,0,.5); }
+.fader .cap::after { content: ""; position: absolute; left: 3px; right: 3px; top: 8px; height: 2px; background: var(--strip, var(--accent)); }
+.fader .zero { position: absolute; left: 50%; width: 22px; margin-left: -19px; height: 1px; background: var(--dim); }
+.strip .val { text-align: center; font-size: 11px; font-variant-numeric: tabular-nums; }
+.strip.off .fader .cap { opacity: .55; }
+.empty { color: var(--dim); padding: 20px 8px; text-align: center; }
+
+/* ---- EQ ---- */
+.eqwrap { position: relative; }
+canvas#eqc { width: 100%; height: 260px; display: block; background: #0b1611; border-radius: 8px; touch-action: none; }
+.bands { display: grid; grid-template-columns: repeat(8, 1fr); gap: 4px; margin-top: 8px; }
+.band { border: 1px solid var(--line); background: var(--raised); border-radius: 6px; padding: 4px; font-size: 11px; text-align: center; }
+.band.sel { border-color: var(--b); box-shadow: inset 0 0 0 1px var(--b); }
+.band b { display: block; color: var(--b); }
+.qrow { display: flex; align-items: center; gap: 8px; margin-top: 8px; }
+.qrow label { color: var(--dim); font-size: 12px; min-width: 120px; }
+@media (max-width: 759px) { .bands { grid-template-columns: repeat(4, 1fr); } canvas#eqc { height: 220px; } }
+
+/* ---- Rack ---- */
+.card { border: 1px solid var(--line); background: var(--raised); border-radius: 8px; padding: 8px; margin-bottom: 8px; }
+.card h3 { margin: 0 0 6px; font-size: 12px; text-transform: uppercase; letter-spacing: .06em; display: flex; align-items: center; gap: 8px; }
+.card h3 .spacer { flex: 1; }
+.card h3 .gr { font-weight: 500; color: var(--amber); font-variant-numeric: tabular-nums; text-transform: none; letter-spacing: 0; }
+.row { display: grid; grid-template-columns: 82px 1fr 72px; align-items: center; gap: 8px; min-height: 36px; }
+.row label { color: var(--dim); font-size: 12px; }
+.row .txt { text-align: right; font-size: 12px; font-variant-numeric: tabular-nums; }
+.slider { position: relative; height: 32px; touch-action: none; cursor: ew-resize; }
+.slider .t { position: absolute; left: 0; right: 0; top: 14px; height: 4px; background: #0b1611; border-radius: 2px; }
+.slider .f { position: absolute; left: 0; top: 14px; height: 4px; background: var(--peach, #fca26e); border-radius: 2px; }
+.slider .k { position: absolute; top: 6px; width: 20px; height: 20px; margin-left: -10px; border-radius: 50%; background: #d9e3e3; box-shadow: 0 1px 3px rgba(0,0,0,.6); }
+select { width: 100%; background: #0b1611; color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 7px; font: inherit; }
+.ins { display: flex; align-items: center; gap: 8px; min-height: 36px; border-top: 1px solid var(--line); }
+.ins:first-of-type { border-top: 0; }
+.ins span { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ins span.none { color: var(--dim); }
+.power { width: 34px; height: 30px; border-radius: 6px; border: 1px solid var(--line); background: #0b1611; color: var(--dim); }
+.power.on { background: var(--green); color: var(--on-accent); border-color: var(--green); }
+.loudrow { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; text-align: center; margin-top: 6px; }
+.loudrow div { background: #0b1611; border-radius: 6px; padding: 6px 2px; }
+.loudrow small { display: block; color: var(--dim); font-size: 10px; }
+.loudrow b { font-variant-numeric: tabular-nums; }
+.ro .slider, .ro .fader, .ro .toggle, .ro .power, .ro select, .ro canvas { opacity: .75; }
+
+/* ---- PIN dialog and notes ---- */
+.modal { position: fixed; inset: 0; background: rgba(0,0,0,.6); display: none; align-items: center; justify-content: center; z-index: 20; }
+.modal.show { display: flex; }
+.dialog { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 18px; width: min(320px, 90vw); }
+.dialog h3 { margin: 0 0 6px; }
+.dialog p { color: var(--dim); margin: 0 0 12px; font-size: 13px; }
+.dialog input { width: 100%; font-size: 24px; text-align: center; letter-spacing: .3em; padding: 8px; background: #0b1611; color: var(--text);
+  border: 1px solid var(--line); border-radius: 8px; }
+.dialog .btns { display: flex; gap: 8px; justify-content: flex-end; margin-top: 12px; }
+.dialog .err { color: var(--red); min-height: 18px; font-size: 13px; margin-top: 6px; }
+#toast { position: fixed; left: 50%; bottom: calc(20px + env(safe-area-inset-bottom)); transform: translateX(-50%); background: var(--raised);
+  border: 1px solid var(--line); border-radius: 999px; padding: 10px 16px; opacity: 0; transition: opacity .2s; pointer-events: none; z-index: 30; max-width: 90vw; text-align: center; }
+#toast.show { opacity: 1; }
+#offline { display: none; background: var(--red); color: #fff; text-align: center; padding: 6px; font-weight: 600; }
+#offline.show { display: block; }
+</style>
+</head>
+<body>
+<header id="top">
+  <div class="brand">StreamRack<small id="wingName">Remote</small></div>
+  <span class="pill" id="wingPill" title="Console"><span class="dot" id="wingDot"></span><span id="wingText">WING</span></span>
+  <div class="loud" title="Short-term loudness"><b id="lufs">--</b><span>LUFS</span></div>
+  <div class="peaks"><div class="bar"><i id="pkL"></i></div><div class="bar"><i id="pkR"></i></div></div>
+  <span class="spacer"></span>
+  <button class="pill" id="listenBtn" title="Hear the stream on this device, about a second behind">&#9654; Listen</button>
+  <span class="ab" id="listenAb" title="What Listen plays"><button class="sel" data-dry="0">FX</button><button data-dry="1">DRY</button></span>
+  <input class="vol" id="vol" type="range" min="0" max="1" step="0.01" value="0.8" title="Listen volume">
+  <button class="pill rec" id="recBtn">&#9679; <span id="recText">Record</span></button>
+  <button class="pill" id="lockBtn">&#128274; <span id="lockText">PIN</span></button>
+</header>
+<div id="offline">Can't reach StreamRack. Is the Mac on and the remote switched on?</div>
+<nav id="tabs"><button data-tab="mix" class="sel">Mix</button><button data-tab="eq">Bus EQ</button><button data-tab="rack">StreamRack</button></nav>
+
+<main id="main">
+  <section id="mix" class="show">
+    <h2>Stream mix on the WING <span class="spacer"></span><span id="mixNote" style="text-transform:none;letter-spacing:0"></span></h2>
+    <div class="chips" id="groups"></div>
+    <div class="mixrow">
+      <div class="strips" id="strips"></div>
+      <div class="strip bus" id="busStrip">
+        <div class="scribble" style="background:var(--accent);color:var(--on-accent)"><small id="busLabel">BUS</small><b id="busName">Stream</b></div>
+        <div class="tag">BUS OUT</div>
+        <button class="toggle mute" id="busMute">MUTE</button>
+        <div class="fader" id="busFader" style="--strip:var(--accent)"><div class="track"></div><div class="zero"></div><div class="meter"><i></i></div><div class="cap"></div></div>
+        <div class="val" id="busVal">--</div>
+      </div>
+    </div>
+  </section>
+
+  <section id="eq">
+    <h2>Stream bus EQ <span id="eqTarget" style="text-transform:none;letter-spacing:0"></span><span class="spacer"></span>
+      <button class="toggle" id="eqOn" style="padding:5px 10px">EQ ON</button>
+      <button class="toggle" id="eqFlat" style="padding:5px 10px">FLAT</button></h2>
+    <div class="eqwrap"><canvas id="eqc"></canvas></div>
+    <div class="bands" id="bands"></div>
+    <div class="qrow"><label id="qLabel">Width (Q)</label><div class="slider" id="qSlider" style="flex:1"><div class="t"></div><div class="f"></div><div class="k"></div></div></div>
+  </section>
+
+  <section id="rack">
+    <h2>StreamRack</h2>
+    <div class="card"><h3>Input</h3>
+      <div class="row"><label>Source</label><select id="p_busSrc" style="grid-column: span 2"></select></div>
+      <div class="row"><label>Channels</label><select id="p_busChannels" style="grid-column: span 2"></select></div>
+      <div class="row" data-param="busTrim"><label>Trim</label></div>
+    </div>
+    <div class="card"><h3>Leveler <span class="gr" id="levGr"></span><span class="spacer"></span><button class="power" data-bool="levOn">&#x23FB;</button></h3>
+      <div class="row" data-param="levTarget"><label>Target</label></div>
+      <div class="row" data-param="levRange"><label>Range</label></div>
+      <div class="row" data-param="levSpeed"><label>Speed</label></div>
+    </div>
+    <div class="card"><h3>Compressor <span class="gr" id="compGr"></span><span class="spacer"></span><button class="power" data-bool="compOn">&#x23FB;</button></h3>
+      <div class="row" data-param="compThr"><label>Threshold</label></div>
+      <div class="row" data-param="compRatio"><label>Ratio</label></div>
+      <div class="row" data-param="compAtk"><label>Attack</label></div>
+      <div class="row" data-param="compRel"><label>Release</label></div>
+      <div class="row" data-param="compMakeup"><label>Makeup</label></div>
+    </div>
+    <div class="card"><h3>Inserts</h3><div id="inserts"></div></div>
+    <div class="card"><h3>Limiter <span class="gr" id="limGr"></span><span class="spacer"></span><button class="power" data-bool="limOn">&#x23FB;</button></h3>
+      <div class="row" data-param="ceiling"><label>Ceiling</label></div>
+      <div class="row" data-param="limRel"><label>Release</label></div>
+    </div>
+    <div class="card"><h3>Output</h3>
+      <div class="row" data-param="fader"><label>Fader</label></div>
+      <div class="loudrow"><div><small>MOMENTARY</small><b id="lufsM">--</b></div><div><small>SHORT-TERM</small><b id="lufsS">--</b></div><div><small>INTEGRATED</small><b id="lufsI">--</b></div></div>
+    </div>
+  </section>
+</main>
+
+<div class="modal" id="pinModal"><div class="dialog">
+  <h3>Enter the PIN</h3>
+  <p>The same Lock PIN as StreamRack on the Mac. Without it you can watch and listen, but not change anything.</p>
+  <input id="pinInput" type="password" inputmode="numeric" autocomplete="off" maxlength="12">
+  <div class="err" id="pinErr"></div>
+  <div class="btns"><button class="pill" id="pinCancel">Cancel</button><button class="pill on" id="pinOk">Unlock</button></div>
+</div></div>
+<div id="toast"></div>
+
+<script>
+"use strict";
+const $ = (id) => document.getElementById(id);
+const WING_COLOURS = [0x5a6b66, 0x3b6fd8, 0x2f9bd6, 0x5b4fd0, 0x2ab3a6, 0x3fae4f, 0x9ccc3a, 0xe5c92e, 0x9b6b3d, 0xd9413a,
+  0xec8a78, 0xc93fa8, 0x8e4fc9, 0xe89a2c, 0x7cc4ef, 0xe8602c, 0x7fd6b0, 0x8c8c8c, 0xe8e8e8];
+const BAND_NAMES = ["LOW", "1", "2", "3", "4", "5", "6", "HIGH"];
+const BAND_COLOURS = ["#e8602c", "#e5c92e", "#9ccc3a", "#2ab3a6", "#2f9bd6", "#8e4fc9", "#c93fa8", "#ec8a78"];
+
+let state = null, token = "", group = -1, lastStripKey = "";
+try { token = localStorage.getItem("srToken") || ""; group = +(localStorage.getItem("srGroup") ?? -1); } catch (e) {}
+const held = {}; // controls being touched here: ignore the Mac's value until shortly after
+const hold = (key) => { held[key] = performance.now() + 1200; };
+const isHeld = (key) => (held[key] || 0) > performance.now();
+
+function toast(text) {
+  const t = $("toast"); t.textContent = text; t.classList.add("show");
+  clearTimeout(toast.timer); toast.timer = setTimeout(() => t.classList.remove("show"), 2600);
+}
+function canEdit(quiet) {
+  if (state && state.app.canEdit) return true;
+  if (!quiet) {
+    if (state && state.app.signedIn && state.app.locked) toast("StreamRack is locked on the Mac: look only.");
+    else if (state && !state.app.pinSet) toast("Set a Lock PIN in StreamRack on the Mac to make changes from here.");
+    else openPin();
+  }
+  return false;
+}
+const fmtDb = (db) => db <= -90 ? "-\u221e" : (db > 0 ? "+" : "") + db.toFixed(1);
+const meterPct = (db) => Math.max(0, Math.min(1, (db + 60) / 60)) * 100;
+const hex = (c) => "#" + c.toString(16).padStart(6, "0");
+
+// ---- Talking to the Mac ----
+async function api(path, body) {
+  const opts = { headers: { "X-StreamRack-Token": token } };
+  if (body !== undefined) { opts.method = "POST"; opts.body = JSON.stringify(body); opts.headers["Content-Type"] = "application/json"; }
+  const r = await fetch(path, opts);
+  let data = null;
+  try { data = await r.json(); } catch (e) {}
+  if (!r.ok) {
+    const msg = (data && data.error) || ("Error " + r.status);
+    if (r.status === 403 && /PIN/.test(msg)) { token = ""; try { localStorage.removeItem("srToken"); } catch (e) {} }
+    throw new Error(msg);
+  }
+  return data;
+}
+const throttles = {};
+function send(key, action, immediate) {
+  // While dragging, at most one change every 70 ms per control, and always the last one.
+  hold(key);
+  const t = throttles[key] || (throttles[key] = { busy: false, next: null, timer: 0 });
+  t.next = action;
+  const go = async () => {
+    if (t.busy || !t.next) return;
+    const a = t.next; t.next = null; t.busy = true;
+    try { const s = await api("api/action", a); hold(key); applyState(s); }
+    catch (e) { toast(e.message); }
+    t.busy = false;
+    if (t.next) setTimeout(go, 70);
+  };
+  if (immediate) go(); else { clearTimeout(t.timer); t.timer = setTimeout(go, t.busy ? 70 : 0); }
+}
+async function poll() {
+  try { const s = await api("api/state"); $("offline").classList.remove("show"); applyState(s); }
+  catch (e) { if (!(e.message || "").includes("PIN")) $("offline").classList.add("show"); }
+  setTimeout(poll, document.hidden ? 1500 : 250);
+}
+
+// ---- WING fader law (the console's own scale) ----
+const LAW = [[-144, 0], [-60, .0625], [-50, .125], [-40, .1875], [-30, .25], [-20, .375], [-10, .5], [-5, .625], [0, .75], [5, .875], [10, 1]];
+function faderPos(db) {
+  if (db <= LAW[0][0]) return 0;
+  for (let i = 1; i < LAW.length; i++) if (db <= LAW[i][0]) {
+    const [d0, p0] = LAW[i - 1], [d1, p1] = LAW[i]; return p0 + (p1 - p0) * (db - d0) / (d1 - d0);
+  }
+  return 1;
+}
+function faderDb(p) {
+  if (p <= 0.0625 * 0.25) return -144;
+  for (let i = 1; i < LAW.length; i++) if (p <= LAW[i][1]) {
+    const [d0, p0] = LAW[i - 1], [d1, p1] = LAW[i];
+    return Math.round((d0 + (d1 - d0) * (p - p0) / (p1 - p0)) * 10) / 10;
+  }
+  return 10;
+}
+function placeFader(el, db, meterDb) {
+  const h = el.clientHeight - 16;
+  el.querySelector(".cap").style.top = (8 + h * (1 - faderPos(db))) + "px";
+  el.querySelector(".zero").style.top = (8 + h * (1 - faderPos(0))) + "px";
+  if (meterDb !== undefined) el.querySelector(".meter i").style.height = meterPct(meterDb) + "%";
+}
+// Relative drag, so a tap never makes the level jump.
+function dragFader(el, getDb, onDb) {
+  el.addEventListener("pointerdown", (e) => {
+    if (!canEdit()) return;
+    el.setPointerCapture(e.pointerId);
+    const startY = e.clientY, startPos = faderPos(getDb()), travel = Math.max(40, el.clientHeight - 16);
+    const move = (ev) => onDb(faderDb(Math.max(0, Math.min(1, startPos - (ev.clientY - startY) / travel))));
+    const up = () => { el.removeEventListener("pointermove", move); el.removeEventListener("pointerup", up); el.removeEventListener("pointercancel", up); };
+    el.addEventListener("pointermove", move); el.addEventListener("pointerup", up); el.addEventListener("pointercancel", up);
+  });
+}
+
+// ---- Console strips ----
+const local = { sends: {}, busFader: null };
+function visibleSources() {
+  const all = state.wing.sources;
+  const groups = state.wing.groups || [];
+  if (group >= 0 && group < groups.length) {
+    const members = new Set(groups[group].members);
+    return all.filter((s) => members.has(s.i));
+  }
+  return all;
+}
+function buildStrips() {
+  const box = $("strips");
+  box.innerHTML = "";
+  const list = visibleSources();
+  if (!list.length) {
+    box.innerHTML = '<div class="empty">' + (state.wing.status === "connected" ? "No named channels here yet." : "The WING isn't connected to StreamRack.") + "</div>";
+    return;
+  }
+  for (const s of list) {
+    const el = document.createElement("div");
+    el.className = "strip"; el.dataset.i = s.i;
+    const c = hex(WING_COLOURS[s.colour] || WING_COLOURS[0]);
+    const cv = WING_COLOURS[s.colour] || WING_COLOURS[0], light = 0.299 * (cv >> 16) + 0.587 * ((cv >> 8) & 255) + 0.114 * (cv & 255) > 150;
+    el.style.setProperty("--strip", c);
+    el.innerHTML = '<div class="scribble" style="background:' + c + ';color:' + (light ? "#10201a" : "#fff") + '"><small>' + s.label + "</small><b></b></div>"
+      + '<div class="tag"></div><button class="toggle">ON</button>'
+      + '<div class="fader"><div class="track"></div><div class="zero"></div><div class="meter"><i></i></div><div class="cap"></div></div><div class="val"></div>';
+    el.querySelector("b").textContent = s.name || s.label;
+    el.querySelector(".toggle").addEventListener("click", () => {
+      if (!canEdit()) return;
+      const src = state.wing.sources.find((x) => x.i === s.i); if (!src) return;
+      src.on = !src.on; updateStrips();
+      send("on" + s.i, { type: "sendOn", i: s.i, on: src.on }, true);
+    });
+    dragFader(el.querySelector(".fader"), () => {
+      const src = state.wing.sources.find((x) => x.i === s.i); return local.sends[s.i] ?? (src ? src.send : -144);
+    }, (db) => {
+      local.sends[s.i] = db; updateStrips();
+      send("send" + s.i, { type: "send", i: s.i, db });
+    });
+    box.appendChild(el);
+  }
+}
+function updateStrips() {
+  for (const el of $("strips").querySelectorAll(".strip")) {
+    const i = +el.dataset.i, s = state.wing.sources.find((x) => x.i === i);
+    if (!s) continue;
+    if (!isHeld("send" + i)) delete local.sends[i];
+    const db = local.sends[i] ?? s.send;
+    el.classList.toggle("feeds", s.feeds);
+    el.classList.toggle("off", !s.on);
+    const tag = el.querySelector(".tag"); tag.textContent = s.mute ? "CH MUTED" : (s.mode || ""); tag.classList.toggle("muted", s.mute);
+    el.querySelector(".toggle").classList.toggle("on", s.on);
+    el.querySelector(".val").textContent = fmtDb(db);
+    placeFader(el.querySelector(".fader"), db, s.meter);
+  }
+  const w = state.wing;
+  if (!isHeld("busFader")) local.busFader = null;
+  const busDb = local.busFader ?? w.fader;
+  $("busLabel").textContent = w.target.toUpperCase();
+  $("busName").textContent = w.name || "Stream";
+  $("busMute").classList.toggle("on", w.mute);
+  $("busVal").textContent = fmtDb(busDb);
+  placeFader($("busFader"), busDb, w.meter);
+}
+function buildGroups() {
+  const groups = state.wing.groups || [];
+  const box = $("groups");
+  const key = JSON.stringify(groups.map((g) => g.name));
+  if (box.dataset.key === key) return;
+  box.dataset.key = key; box.innerHTML = "";
+  const add = (label, index) => {
+    const b = document.createElement("button"); b.textContent = label;
+    b.classList.toggle("sel", group === index);
+    b.addEventListener("click", () => { group = index; try { localStorage.setItem("srGroup", index); } catch (e) {} box.dataset.key = ""; lastStripKey = ""; render(); });
+    box.appendChild(b);
+  };
+  add("All", -1);
+  groups.forEach((g, n) => add(g.name, n));
+  box.style.display = groups.length ? "flex" : "none";
+}
+$("busMute").addEventListener("click", () => {
+  if (!canEdit()) return;
+  state.wing.mute = !state.wing.mute; updateStrips();
+  send("busMute", { type: "busMute", mute: state.wing.mute }, true);
+});
+dragFader($("busFader"), () => local.busFader ?? state.wing.fader, (db) => {
+  local.busFader = db; updateStrips(); send("busFader", { type: "busFader", db });
+});
+
+// ---- Bus EQ ----
+const eqCanvas = $("eqc");
+let eqLocal = null, eqBand = 0;
+const FS = 96000;
+function biquadDb(kind, f0, g, q, f) {
+  const A = Math.pow(10, g / 40), w = 2 * Math.PI * Math.min(f0, FS * 0.49) / FS, c = Math.cos(w), al = Math.sin(w) / (2 * q), sA = Math.sqrt(A);
+  let b0, b1, b2, a0, a1, a2;
+  if (kind === "low") { b0 = A * ((A + 1) - (A - 1) * c + 2 * sA * al); b1 = 2 * A * ((A - 1) - (A + 1) * c); b2 = A * ((A + 1) - (A - 1) * c - 2 * sA * al);
+    a0 = (A + 1) + (A - 1) * c + 2 * sA * al; a1 = -2 * ((A - 1) + (A + 1) * c); a2 = (A + 1) + (A - 1) * c - 2 * sA * al; }
+  else if (kind === "high") { b0 = A * ((A + 1) + (A - 1) * c + 2 * sA * al); b1 = -2 * A * ((A - 1) + (A + 1) * c); b2 = A * ((A + 1) + (A - 1) * c - 2 * sA * al);
+    a0 = (A + 1) - (A - 1) * c + 2 * sA * al; a1 = 2 * ((A - 1) - (A + 1) * c); a2 = (A + 1) - (A - 1) * c - 2 * sA * al; }
+  else { b0 = 1 + al * A; b1 = -2 * c; b2 = 1 - al * A; a0 = 1 + al / A; a1 = -2 * c; a2 = 1 - al / A; }
+  const W = 2 * Math.PI * f / FS, cw = Math.cos(W), sw = Math.sin(W), c2 = Math.cos(2 * W), s2 = Math.sin(2 * W);
+  const nr = b0 + b1 * cw + b2 * c2, ni = -(b1 * sw + b2 * s2), dr = a0 + a1 * cw + a2 * c2, di = -(a1 * sw + a2 * s2);
+  return 10 * Math.log10((nr * nr + ni * ni) / (dr * dr + di * di));
+}
+function eqResponse(eq, f) {
+  if (!eq.on) return 0;
+  let t = 0;
+  eq.bands.forEach(([g, f0, q], b) => { if (Math.abs(g) >= 0.01) t += biquadDb(b === 0 ? "low" : b === 7 ? "high" : "peak", f0, g, q, f); });
+  return t;
+}
+const xOfF = (f, w) => w * Math.log(f / 20) / Math.log(1000);
+const fOfX = (x, w) => 20 * Math.pow(1000, x / w);
+const yOfG = (g, h) => h / 2 - g / 18 * (h / 2 - 10);
+const gOfY = (y, h) => (h / 2 - y) / (h / 2 - 10) * 18;
+function currentEq() { return eqLocal || state.wing.eq; }
+function drawEq() {
+  if (!state) return;
+  const dpr = window.devicePixelRatio || 1, w = eqCanvas.clientWidth, h = eqCanvas.clientHeight;
+  if (eqCanvas.width !== Math.round(w * dpr)) { eqCanvas.width = Math.round(w * dpr); eqCanvas.height = Math.round(h * dpr); }
+  const g = eqCanvas.getContext("2d");
+  g.setTransform(dpr, 0, 0, dpr, 0, 0);
+  g.clearRect(0, 0, w, h);
+  g.font = "10px -apple-system, sans-serif"; g.fillStyle = "#86a19c"; g.strokeStyle = "rgba(134,161,156,.18)"; g.lineWidth = 1;
+  for (const f of [50, 100, 200, 500, 1000, 2000, 5000, 10000]) {
+    const x = Math.round(xOfF(f, w)) + .5; g.beginPath(); g.moveTo(x, 0); g.lineTo(x, h); g.stroke();
+    g.fillText(f >= 1000 ? f / 1000 + "k" : f, x + 3, h - 4);
+  }
+  for (const d of [-12, -6, 0, 6, 12]) {
+    const y = Math.round(yOfG(d, h)) + .5; g.strokeStyle = d === 0 ? "rgba(134,161,156,.45)" : "rgba(134,161,156,.18)";
+    g.beginPath(); g.moveTo(0, y); g.lineTo(w, y); g.stroke(); g.fillText((d > 0 ? "+" : "") + d, 3, y - 3);
+  }
+  const eq = currentEq();
+  if (!eq.known) { g.fillStyle = "#cddbde"; g.font = "14px -apple-system, sans-serif"; g.fillText(state.wing.status === "connected" ? "Waiting for the console\u2026" : "The WING isn't connected.", 14, 24); return; }
+  g.beginPath();
+  for (let x = 0; x <= w; x += 2) { const y = yOfG(eqResponse(eq, fOfX(x, w)), h); x ? g.lineTo(x, y) : g.moveTo(x, y); }
+  g.strokeStyle = eq.on ? "#f5751c" : "#64817d"; g.lineWidth = 2.5; g.stroke();
+  g.lineTo(w, yOfG(0, h)); g.lineTo(0, yOfG(0, h)); g.closePath(); g.fillStyle = eq.on ? "rgba(245,117,28,.15)" : "rgba(100,129,125,.12)"; g.fill();
+  eq.bands.forEach(([gain, f0], b) => {
+    const x = xOfF(f0, w), y = yOfG(gain, h);
+    g.beginPath(); g.arc(x, y, b === eqBand ? 11 : 8, 0, Math.PI * 2);
+    g.fillStyle = BAND_COLOURS[b]; g.globalAlpha = eq.on ? 1 : .5; g.fill(); g.globalAlpha = 1;
+    if (b === eqBand) { g.strokeStyle = "#fff"; g.lineWidth = 2; g.stroke(); }
+    g.fillStyle = "#10201a"; g.font = "bold 9px -apple-system, sans-serif"; g.textAlign = "center"; g.fillText(b === 0 ? "L" : b === 7 ? "H" : b, x, y + 3); g.textAlign = "left";
+  });
+}
+function fmtHz(f) { return f >= 1000 ? (f / 1000).toFixed(f >= 10000 ? 1 : 2).replace(/\.?0+$/, "") + "k" : Math.round(f) + ""; }
+function buildBands() {
+  const box = $("bands");
+  BAND_NAMES.forEach((n, b) => {
+    const el = document.createElement("div"); el.className = "band"; el.style.setProperty("--b", BAND_COLOURS[b]);
+    el.innerHTML = "<b>" + n + "</b><span></span>";
+    el.addEventListener("click", () => { eqBand = b; updateEq(); });
+    box.appendChild(el);
+  });
+}
+function updateEq() {
+  const eq = currentEq();
+  $("eqOn").classList.toggle("on", eq.on);
+  $("eqTarget").textContent = "\u00b7 " + state.wing.target + (state.wing.name ? " " + state.wing.name : "");
+  [...$("bands").children].forEach((el, b) => {
+    const [g, f, q] = eq.bands[b];
+    el.classList.toggle("sel", b === eqBand);
+    el.querySelector("span").innerHTML = (g > 0 ? "+" : "") + g.toFixed(1) + "<br>" + fmtHz(f) + " Hz<br>Q " + q.toFixed(2);
+  });
+  const q = eq.bands[eqBand][2], qn = Math.log(q / 0.44) / Math.log(10 / 0.44);
+  $("qLabel").textContent = "Width (Q) " + BAND_NAMES[eqBand] + ": " + q.toFixed(2);
+  setSlider($("qSlider"), qn);
+  drawEq();
+}
+function sendBand(b) {
+  const [g, f, q] = eqLocal.bands[b];
+  send("eq" + b, { type: "eqBand", band: b, g, f, q });
+}
+function editEq() { if (!eqLocal) eqLocal = JSON.parse(JSON.stringify(state.wing.eq)); hold("eq"); return eqLocal; }
+eqCanvas.addEventListener("pointerdown", (e) => {
+  if (!state || !state.wing.eq.known) return;
+  const r = eqCanvas.getBoundingClientRect(), w = r.width, h = r.height, px = e.clientX - r.left, py = e.clientY - r.top;
+  let best = -1, dist = 40;
+  currentEq().bands.forEach(([g, f], b) => { const d = Math.hypot(xOfF(f, w) - px, yOfG(g, h) - py); if (d < dist) { dist = d; best = b; } });
+  if (best < 0) return;
+  eqBand = best; updateEq();
+  if (!canEdit()) return;
+  eqCanvas.setPointerCapture(e.pointerId);
+  const eq = editEq(), [g0, f0] = eq.bands[best], sx = e.clientX, sy = e.clientY;
+  const move = (ev) => {
+    const x = Math.max(0, Math.min(w, xOfF(f0, w) + ev.clientX - sx)), y = yOfG(g0, h) + ev.clientY - sy;
+    eq.bands[best][1] = Math.round(Math.max(20, Math.min(20000, fOfX(x, w))));
+    eq.bands[best][0] = Math.round(Math.max(-15, Math.min(15, gOfY(y, h))) * 10) / 10;
+    hold("eq"); updateEq(); sendBand(best);
+  };
+  const up = () => { eqCanvas.removeEventListener("pointermove", move); eqCanvas.removeEventListener("pointerup", up); eqCanvas.removeEventListener("pointercancel", up); };
+  eqCanvas.addEventListener("pointermove", move); eqCanvas.addEventListener("pointerup", up); eqCanvas.addEventListener("pointercancel", up);
+});
+dragSlider($("qSlider"), () => Math.log(currentEq().bands[eqBand][2] / 0.44) / Math.log(10 / 0.44), (n) => {
+  const eq = editEq(); eq.bands[eqBand][2] = Math.round(0.44 * Math.pow(10 / 0.44, n) * 100) / 100; updateEq(); sendBand(eqBand);
+});
+$("eqOn").addEventListener("click", () => {
+  if (!state.wing.eq.known || !canEdit()) return;
+  const eq = editEq(); eq.on = !eq.on; updateEq(); send("eqOn", { type: "eqOn", on: eq.on }, true);
+});
+$("eqFlat").addEventListener("click", () => {
+  if (!state.wing.eq.known || !canEdit() || !confirm("Set every band of the stream bus EQ to 0 dB?")) return;
+  const eq = editEq(); eq.bands.forEach((b, n) => { if (b[0] !== 0) { b[0] = 0; sendBand(n); } }); updateEq();
+});
+
+// ---- StreamRack controls ----
+function setSlider(el, n) {
+  n = Math.max(0, Math.min(1, n));
+  el.querySelector(".f").style.width = n * 100 + "%"; el.querySelector(".k").style.left = n * 100 + "%";
+}
+function dragSlider(el, getN, onN) {
+  el.addEventListener("pointerdown", (e) => {
+    if (!canEdit()) return;
+    el.setPointerCapture(e.pointerId);
+    const sx = e.clientX, n0 = getN(), wdt = el.clientWidth;
+    const move = (ev) => onN(Math.max(0, Math.min(1, n0 + (ev.clientX - sx) / wdt)));
+    const up = () => { el.removeEventListener("pointermove", move); el.removeEventListener("pointerup", up); el.removeEventListener("pointercancel", up); };
+    el.addEventListener("pointermove", move); el.addEventListener("pointerup", up); el.addEventListener("pointercancel", up);
+  });
+}
+const localParams = {};
+for (const row of document.querySelectorAll("[data-param]")) {
+  const id = row.dataset.param;
+  row.insertAdjacentHTML("beforeend", '<div class="slider"><div class="t"></div><div class="f"></div><div class="k"></div></div><div class="txt"></div>');
+  const sl = row.querySelector(".slider");
+  dragSlider(sl, () => localParams[id] ?? state.params[id].n, (n) => {
+    localParams[id] = n; setSlider(sl, n); send("p" + id, { type: "param", id, n });
+  });
+}
+for (const b of document.querySelectorAll("[data-bool]")) {
+  b.addEventListener("click", () => {
+    if (!canEdit()) return;
+    const id = b.dataset.bool, on = !state.params[id].v;
+    state.params[id].v = on; b.classList.toggle("on", on);
+    send("p" + id, { type: "param", id, v: on ? 1 : 0 }, true);
+  });
+}
+for (const id of ["busSrc", "busChannels"]) {
+  $("p_" + id).addEventListener("focus", (e) => { if (!canEdit()) e.target.blur(); });
+  $("p_" + id).addEventListener("change", (e) => {
+    if (!canEdit()) return;
+    send("p" + id, { type: "param", id, v: +e.target.value }, true);
+  });
+}
+function updateRack() {
+  const p = state.params;
+  for (const row of document.querySelectorAll("[data-param]")) {
+    const id = row.dataset.param, info = p[id];
+    if (!info) continue;
+    if (!isHeld("p" + id)) delete localParams[id];
+    setSlider(row.querySelector(".slider"), localParams[id] ?? info.n);
+    row.querySelector(".txt").textContent = info.text;
+  }
+  for (const b of document.querySelectorAll("[data-bool]")) if (!isHeld("p" + b.dataset.bool)) b.classList.toggle("on", !!p[b.dataset.bool].v);
+  for (const id of ["busSrc", "busChannels"]) {
+    const sel = $("p_" + id), info = p[id];
+    if (sel.options.length !== info.choices.length || sel.dataset.key !== info.choices.join("|")) {
+      sel.innerHTML = ""; info.choices.forEach((c, n) => sel.add(new Option(c, n))); sel.dataset.key = info.choices.join("|");
+    }
+    if (!isHeld("p" + id) && document.activeElement !== sel) sel.value = info.v;
+  }
+  const m = state.meters;
+  $("levGr").textContent = p.levOn.v ? (m.leveler > 0 ? "+" : "") + m.leveler.toFixed(1) + " dB" : "";
+  $("compGr").textContent = p.compOn.v && m.comp > 0.05 ? "-" + m.comp.toFixed(1) + " dB" : "";
+  $("limGr").textContent = p.limOn.v && m.limiter > 0.05 ? "-" + m.limiter.toFixed(1) + " dB" : "";
+  const lu = (v) => v <= -70 ? "--" : v.toFixed(1);
+  $("lufsM").textContent = lu(m.momentary); $("lufsS").textContent = lu(m.shortTerm); $("lufsI").textContent = lu(m.integrated);
+
+  const box = $("inserts");
+  if (box.children.length !== state.inserts.length) {
+    box.innerHTML = "";
+    state.inserts.forEach((ins, n) => {
+      const row = document.createElement("div"); row.className = "ins";
+      row.innerHTML = "<span></span><button class=\"power\">&#x23FB;</button>";
+      row.querySelector("button").addEventListener("click", () => {
+        if (!canEdit()) return;
+        const cur = state.inserts[n]; if (!cur.loaded) return;
+        cur.on = !cur.on; updateRack(); send("ins" + n, { type: "insert", i: n, on: cur.on }, true);
+      });
+      box.appendChild(row);
+    });
+  }
+  state.inserts.forEach((ins, n) => {
+    const row = box.children[n], label = row.querySelector("span"), btn = row.querySelector("button");
+    label.textContent = (n + 1) + ". " + (ins.loaded ? ins.name : "empty");
+    label.classList.toggle("none", !ins.loaded);
+    btn.style.visibility = ins.loaded ? "visible" : "hidden";
+    if (!isHeld("ins" + n)) btn.classList.toggle("on", ins.on);
+  });
+}
+
+// ---- Top bar ----
+function updateTop() {
+  const a = state.app, m = state.meters, w = state.wing;
+  $("lufs").textContent = m.shortTerm <= -70 ? "--" : m.shortTerm.toFixed(1);
+  $("pkL").style.width = meterPct(m.peakL) + "%"; $("pkR").style.width = meterPct(m.peakR) + "%";
+  $("wingDot").className = "dot " + (w.status === "connected" ? "ok" : w.status === "off" ? "" : w.status === "connecting" ? "warn" : "bad");
+  $("wingText").textContent = w.status === "connected" ? (w.console || "WING") : w.status === "off" ? "No WING" : w.status === "connecting" ? "Connecting\u2026" : "WING not answering";
+  $("wingName").textContent = w.status === "connected" ? w.target + (w.name ? " \u00b7 " + w.name : "") : "Remote";
+  const recBtn = $("recBtn");
+  recBtn.classList.toggle("on", a.recording);
+  const t = a.seconds, mm = Math.floor(t / 60), ss = String(t % 60).padStart(2, "0");
+  $("recText").textContent = a.recording ? (mm >= 60 ? Math.floor(mm / 60) + ":" + String(mm % 60).padStart(2, "0") : mm) + ":" + ss : "Record";
+  $("lockText").textContent = !a.signedIn ? "PIN" : a.locked ? "Locked on Mac" : "Unlocked";
+  $("lockBtn").classList.toggle("green", a.signedIn && !a.locked);
+  document.body.classList.toggle("ro", !a.canEdit);
+}
+$("recBtn").addEventListener("click", async () => {
+  if (!state) return;
+  if (!state.app.canRecord) { if (!state.app.pinSet) toast("Set a Lock PIN in StreamRack on the Mac first."); else openPin(); return; }
+  const on = !state.app.recording;
+  if (!on && !confirm("Stop recording on the Mac?")) return;
+  try { applyState(await api("api/action", { type: "record", on })); toast(on ? "Recording on the Mac" : "Recording stopped"); }
+  catch (e) { toast(e.message); }
+});
+
+// ---- PIN ----
+function openPin() { $("pinErr").textContent = ""; $("pinInput").value = ""; $("pinModal").classList.add("show"); setTimeout(() => $("pinInput").focus(), 50); }
+$("lockBtn").addEventListener("click", () => {
+  if (state && state.app.signedIn) {
+    if (confirm(state.app.locked ? "StreamRack is locked on the Mac, so this device can only watch. Sign this device out?" : "Sign this device out? You'll need the PIN to make changes again.")) {
+      token = ""; try { localStorage.removeItem("srToken"); } catch (e) {} toast("Signed out: look only.");
+    }
+    return;
+  }
+  if (state && !state.app.pinSet) { toast("Set a Lock PIN in StreamRack on the Mac first."); return; }
+  openPin();
+});
+$("pinCancel").addEventListener("click", () => $("pinModal").classList.remove("show"));
+async function submitPin() {
+  try {
+    const r = await api("api/unlock", { pin: $("pinInput").value });
+    token = r.token; try { localStorage.setItem("srToken", token); } catch (e) {}
+    $("pinModal").classList.remove("show"); toast("Unlocked: changes from here go live.");
+  } catch (e) { $("pinErr").textContent = e.message; $("pinInput").select(); }
+}
+$("pinOk").addEventListener("click", submitPin);
+$("pinInput").addEventListener("keydown", (e) => { if (e.key === "Enter") submitPin(); });
+
+// ---- Listen: the stream on this device, about a second behind ----
+let actx = null, gainNode = null, listening = false, listenDry = false, nextPos = "0", playAt = 0;
+async function pump() {
+  if (!listening) return;
+  try {
+    const r = await fetch("api/listen?from=" + nextPos + "&dry=" + (listenDry ? 1 : 0));
+    const rate = +r.headers.get("X-Rate") || 24000;
+    nextPos = r.headers.get("X-Next") || "0";
+    const data = new Int16Array(await r.arrayBuffer()), frames = data.length >> 1;
+    if (listening && frames > 0) {
+      const buf = actx.createBuffer(2, frames, rate), L = buf.getChannelData(0), R = buf.getChannelData(1);
+      for (let i = 0; i < frames; i++) { L[i] = data[2 * i] / 32768; R[i] = data[2 * i + 1] / 32768; }
+      const now = actx.currentTime;
+      if (playAt < now + 0.1 || playAt > now + 2.5) playAt = now + 0.8; // (re)start with a cushion
+      const src = actx.createBufferSource(); src.buffer = buf; src.connect(gainNode); src.start(playAt);
+      playAt += buf.duration;
+    }
+  } catch (e) {}
+  setTimeout(pump, 200);
+}
+$("listenBtn").addEventListener("click", async () => {
+  if (listening) { listening = false; if (actx) actx.suspend(); updateListen(); return; }
+  try {
+    if (navigator.audioSession) navigator.audioSession.type = "playback"; // play even with the iPhone's silent switch on
+  } catch (e) {}
+  if (!actx) { actx = new (window.AudioContext || window.webkitAudioContext)(); gainNode = actx.createGain(); gainNode.connect(actx.destination); }
+  gainNode.gain.value = +$("vol").value;
+  await actx.resume();
+  listening = true; nextPos = "0"; playAt = 0; updateListen(); pump();
+});
+for (const b of $("listenAb").querySelectorAll("button")) b.addEventListener("click", () => { listenDry = b.dataset.dry === "1"; updateListen(); });
+$("vol").addEventListener("input", () => { if (gainNode) gainNode.gain.value = +$("vol").value; });
+function updateListen() {
+  $("listenBtn").classList.toggle("on", listening);
+  $("listenBtn").innerHTML = listening ? "&#10074;&#10074; Listening" : "&#9654; Listen";
+  for (const b of $("listenAb").querySelectorAll("button")) { const dry = b.dataset.dry === "1"; b.classList.toggle("sel", dry === listenDry); b.classList.toggle("dry", dry); }
+}
+
+// ---- Tabs (phones) ----
+for (const b of $("tabs").querySelectorAll("button")) b.addEventListener("click", () => {
+  for (const x of $("tabs").querySelectorAll("button")) x.classList.toggle("sel", x === b);
+  for (const s of $("main").children) s.classList.toggle("show", s.id === b.dataset.tab);
+  render();
+});
+
+// ---- Putting it together ----
+function applyState(s) {
+  state = s;
+  if (eqLocal && !isHeld("eq")) eqLocal = null;
+  render();
+}
+function render() {
+  if (!state) return;
+  document.documentElement.style.setProperty("--header-h", $("top").offsetHeight + "px");
+  updateTop();
+  buildGroups();
+  const key = state.wing.status + "|" + group + "|" + visibleSources().map((s) => s.i + ":" + s.name + ":" + s.colour).join(",");
+  if (key !== lastStripKey) { lastStripKey = key; buildStrips(); }
+  updateStrips();
+  $("mixNote").textContent = state.wing.status === "connected" ? "Sends to " + state.wing.target + " only. The house mix isn't touched." : "";
+  updateEq();
+  updateRack();
+}
+buildBands();
+updateListen();
+window.addEventListener("resize", render);
+poll();
+</script>
+</body>
+</html>

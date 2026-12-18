@@ -5,6 +5,7 @@
 #include "LoudnessMeter.h"
 #include "PluginHost.h"
 #include "AnalyserFeed.h"
+#include "ListenFeed.h"
 #include "MonitorFeed.h"
 #include "Recorder.h"
 
@@ -82,6 +83,7 @@ public:
     // The same mix, for listening on a second device (the Mac's speakers or headphones).
     MonitorFeed monitor;
     AnalyserFeed analyser; // the mix for the spectrum view
+    ListenFeed listen;     // FX and DRY for the network remote's Listen button
     // A/B for the monitor only: true plays the bus as it came in (after the Channels choice,
     // before trim and every effect) instead of the finished mix. The stream is never affected.
     std::atomic<bool> monitorDry { false };
@@ -91,6 +93,7 @@ public:
     // Metering, read by the UI.
     LoudnessMeter loudness;
     std::atomic<float> masterPeakL { 0.0f }, masterPeakR { 0.0f }; // UI resets after reading
+    std::atomic<float> remotePeakL { 0.0f }, remotePeakR { 0.0f }; // the same, for the network remote
     std::atomic<float> limiterReductionDb { 0.0f }, busCompReductionDb { 0.0f }, levelerGainDb { 0.0f };
     std::atomic<float> busInPeakL { 0.0f }, busInPeakR { 0.0f }; // bus mode input, UI resets after reading
     std::atomic<float> busRawPeakL { 0.0f }, busRawPeakR { 0.0f }; // the pair as it arrived, before Channels

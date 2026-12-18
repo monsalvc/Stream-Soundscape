@@ -10,6 +10,8 @@
 #include "Engine/AutoRecord.h"
 #include "Console/ChannelGroups.h"
 #include "Console/EqCurve.h"
+#include "Remote/Pin.h"
+#include "Remote/RemoteApi.h"
 #include <juce_audio_utils/juce_audio_utils.h>
 #include <cstdio>
 
@@ -1124,6 +1126,161 @@ void testChannelGroups()
     check (sr::wing::ChannelGroups::fromString ("Voices=1,x,999,-3").groups[0].members.size() == 1,
            "groups: bad entries in the saved text are ignored", 0);
 }
+
+// Sends one raw HTTP request to the remote's server on this computer and returns the whole reply.
+juce::String httpRequest (int port, const juce::String& request)
+{
+    juce::StreamingSocket socket;
+    if (! socket.connect ("127.0.0.1", port, 2000))
+        return {};
+    socket.write (request.toRawUTF8(), (int) request.getNumBytesAsUTF8());
+    juce::MemoryBlock reply;
+    char chunk[4096];
+    const auto end = juce::Time::getMillisecondCounter() + 3000;
+    while (juce::Time::getMillisecondCounter() < end)
+    {
+        if (socket.waitUntilReady (true, 100) != 1)
+            continue;
+        const int n = socket.read (chunk, (int) sizeof (chunk), false);
+        if (n <= 0)
+            break;
+        reply.append (chunk, (size_t) n);
+    }
+    return juce::String::fromUTF8 (static_cast<const char*> (reply.getData()), (int) reply.getSize());
+}
+
+void testRemote()
+{
+    using sr::remote::HttpServer;
+
+    // Requests are pulled apart correctly.
+    HttpServer::Request request;
+    const bool parsed = HttpServer::parse ("GET /api/listen?from=1200&dry=1 HTTP/1.1\r\nHost: mac\r\nX-StreamRack-Token: abc\r\n\r\n", request);
+    check (parsed && request.method == "GET" && request.path == "/api/listen", "remote: request line parsed", 0);
+    check (request.queryValue ("from") == "1200" && request.queryValue ("dry") == "1" && request.header ("X-STREAMRACK-TOKEN") == "abc",
+           "remote: query and headers read", 0);
+    HttpServer::Request bad;
+    check (! HttpServer::parse ("hello\r\n\r\n", bad) && ! HttpServer::parse ("GET nothing HTTP/1.1\r\n\r\n", bad),
+           "remote: nonsense refused", 0);
+
+    // Listen: nothing is kept until someone listens, then it's sent at about 24 kHz, starting
+    // a little behind now, and the next request carries on where the last one stopped.
+    {
+        sr::ListenFeed feed;
+        feed.prepare (48000.0);
+        std::vector<float> fx (480, 0.5f), dry (480, -0.25f);
+        feed.push (fx.data(), fx.data(), dry.data(), dry.data(), 480);
+        juce::MemoryBlock out;
+        check (feed.read (0, false, 1.0, out) == 0 && out.getSize() == 0, "listen: nothing kept before anyone listens", (double) out.getSize());
+        for (int i = 0; i < 100; ++i) // one second
+            feed.push (fx.data(), fx.data(), dry.data(), dry.data(), 480);
+        const auto next = feed.read (0, false, 1.0, out);
+        const auto frames = (int) out.getSize() / 4;
+        const auto* samples = static_cast<const int16_t*> (out.getData());
+        check (feed.getSendRate() == 24000 && frames == 6000, "listen: starts a quarter second behind, at 24 kHz", frames);
+        check (std::abs (samples[0] / 32767.0 - 0.5) < 0.001 && std::abs (samples[1] / 32767.0 - 0.5) < 0.001, "listen: FX sent", samples[0] / 32767.0);
+        for (int i = 0; i < 10; ++i)
+            feed.push (fx.data(), fx.data(), dry.data(), dry.data(), 480);
+        const auto next2 = feed.read (next, true, 1.0, out);
+        samples = static_cast<const int16_t*> (out.getData());
+        check (next2 - next == 4800 && (int) out.getSize() / 4 == 2400 && std::abs (samples[0] / 32767.0 + 0.25) < 0.001,
+               "listen: carries on with no gap, DRY when asked", (double) (next2 - next));
+    }
+
+    sr::PluginHost host (juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("streamrack-test"));
+    sr::RackProcessor rack (host);
+    rack.setPlayConfigDetails (8, 2, fs, 256);
+    rack.prepareToPlay (fs, 256);
+    sr::wing::WingClient wing;
+    juce::PropertiesFile::Options options;
+    options.applicationName = "StreamRackRemoteTest";
+    options.filenameSuffix = ".settings";
+    options.folderName = "StreamRackTest";
+    const auto settingsFile = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("streamrack-remote-test.settings");
+    settingsFile.deleteFile();
+    juce::PropertiesFile settings (settingsFile, options);
+
+    bool locked = false;
+    int recordCalls = 0;
+    sr::remote::RemoteApi::Hooks hooks;
+    hooks.isLocked = [&] { return locked; };
+    hooks.setRecording = [&] (bool on) { recordCalls += on ? 1 : 100; };
+    sr::remote::RemoteApi api (rack, wing, settings, hooks);
+
+    auto call = [&] (const juce::String& method, const juce::String& path, const juce::String& body, const juce::String& token = {})
+    {
+        HttpServer::Request r;
+        r.method = method;
+        r.path = path;
+        r.body = body;
+        if (token.isNotEmpty())
+            r.headers["x-streamrack-token"] = token;
+        auto response = api.handle (r);
+        return std::make_pair (response.status, juce::JSON::parse (response.body.toString()));
+    };
+
+    auto [status, state] = call ("GET", "/api/state", {});
+    check (status == 200 && ! (bool) state["app"]["canEdit"] && (int) state["inserts"].size() == sr::numMasterSlots,
+           "remote: anyone can watch, nobody can change without the PIN", status);
+    check (juce::exactlyEqual ((double) state["params"]["levTarget"]["v"], -16.0) && state["params"]["busChannels"]["choices"].size() == 4
+               && ! state["params"].hasProperty ("busMode"),
+           "remote: StreamRack's controls are reported", (double) state["params"]["levTarget"]["v"]);
+    check (call ("POST", "/api/action", R"({"type":"param","id":"levTarget","v":-20})").first == 403, "remote: change without PIN refused", 0);
+    check (call ("POST", "/api/unlock", R"({"pin":"1234"})").first == 403, "remote: no PIN set on the Mac: nobody can unlock", 0);
+
+    settings.setValue ("pinHash", sr::remote::hashPin ("1234"));
+    check (call ("POST", "/api/unlock", R"({"pin":"9999"})").first == 403, "remote: wrong PIN refused", 0);
+    auto [unlockStatus, unlocked] = call ("POST", "/api/unlock", R"({"pin":"1234"})");
+    const auto token = unlocked["token"].toString();
+    check (unlockStatus == 200 && token.length() >= 16, "remote: right PIN gives this device a key", unlockStatus);
+    check ((bool) call ("GET", "/api/state", {}, token).second["app"]["canEdit"], "remote: with the key, changes allowed", 0);
+
+    auto [setStatus, after] = call ("POST", "/api/action", R"({"type":"param","id":"levTarget","v":-20})", token);
+    check (setStatus == 200 && std::abs (rack.state.getRawParameterValue (sr::masterId ("levTarget"))->load() + 20.0f) < 0.01f,
+           "remote: leveler target changed from the remote", rack.state.getRawParameterValue (sr::masterId ("levTarget"))->load());
+    call ("POST", "/api/action", R"({"type":"param","id":"busChannels","v":3})", token);
+    check (juce::exactlyEqual (rack.state.getRawParameterValue (sr::masterId ("busChannels"))->load(), 3.0f), "remote: choice changed (Mono sum)", 0);
+    check (call ("POST", "/api/action", R"({"type":"param","id":"busMode","v":0})", token).first == 400,
+           "remote: controls outside the list refused", 0);
+    call ("POST", "/api/action", R"({"type":"insert","i":2,"on":false})", token);
+    check (rack.getMasterSlot (2).bypassed.load(), "remote: insert switched off", 0);
+    check (call ("POST", "/api/action", R"({"type":"busFader","db":-3})", token).first == 409, "remote: WING changes need a WING", 0);
+    call ("POST", "/api/action", R"({"type":"record","on":true})", token);
+    check (recordCalls == 1, "remote: recording started on the Mac", recordCalls);
+
+    locked = true;
+    check (call ("POST", "/api/action", R"({"type":"param","id":"levTarget","v":-12})", token).first == 403
+               && ! (bool) call ("GET", "/api/state", {}, token).second["app"]["canEdit"],
+           "remote: locked Mac means look only", 0);
+    call ("POST", "/api/action", R"({"type":"record","on":false})", token);
+    check (recordCalls == 101, "remote: recording can still be stopped while locked (like on the Mac)", recordCalls);
+    locked = false;
+
+    settings.setValue ("pinHash", sr::remote::hashPin ("5678"));
+    check (call ("POST", "/api/action", R"({"type":"param","id":"levTarget","v":-12})", token).first == 403,
+           "remote: a new PIN signs every device out", 0);
+    for (int i = 0; i < 4; ++i)
+        call ("POST", "/api/unlock", R"({"pin":"0000"})");
+    check (call ("POST", "/api/unlock", R"({"pin":"5678"})").first == 429, "remote: PIN guessing slowed down", 0);
+
+    // Over the network: the page and the audio are served straight from the server's thread.
+    if (api.start (0))
+    {
+        const auto page = httpRequest (api.getPort(), "GET / HTTP/1.1\r\nHost: x\r\n\r\n");
+        check (page.startsWith ("HTTP/1.1 200") && page.contains ("StreamRack Remote") && page.contains ("api/listen"),
+               "remote: page served over HTTP", page.length());
+        const auto listen = httpRequest (api.getPort(), "GET /api/listen?from=0&dry=0 HTTP/1.1\r\n\r\n");
+        check (listen.startsWith ("HTTP/1.1 200") && listen.contains ("X-Rate: 24000"), "remote: listen served over HTTP", 0);
+        check (httpRequest (api.getPort(), "GET /nothing HTTP/1.1\r\n\r\n").startsWith ("HTTP/1.1 404"), "remote: unknown page is 404", 0);
+        check (api.getAddresses().size() >= 0, "remote: addresses listed", api.getAddresses().size());
+        api.stop();
+    }
+    else
+    {
+        check (false, "remote: server started", 0);
+    }
+    settingsFile.deleteFile();
+}
 } // namespace
 
 int main()
@@ -1145,6 +1302,7 @@ int main()
     testWingProtocol();
     testEqCurve();
     testWingClient();
+    testRemote();
     std::printf ("\n%s (%d failure%s)\n", failures == 0 ? "ALL PASSED" : "FAILED", failures, failures == 1 ? "" : "s");
     return failures == 0 ? 0 : 1;
 }

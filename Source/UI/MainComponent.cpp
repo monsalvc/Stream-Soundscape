@@ -1,4 +1,5 @@
 #include "MainComponent.h"
+#include "Remote/Pin.h"
 #include "Engine/AudioDevices.h"
 #include <BinaryData.h>
 
@@ -8,11 +9,6 @@ namespace
 {
     constexpr int topBarHeight = 44;
     const char* sceneExtension = ".streamrack";
-
-    juce::String hashPin (const juce::String& pin)
-    {
-        return juce::SHA256 (("streamrack:" + pin).toUTF8()).toHexString();
-    }
 } // namespace
 
 MainComponent::MainComponent (RackProcessor& r, juce::AudioDeviceManager& dm, juce::PropertiesFile& s)
@@ -128,6 +124,10 @@ MainComponent::MainComponent (RackProcessor& r, juce::AudioDeviceManager& dm, ju
     // Reconnect to the console used last time.
     if (const auto host = settings.getValue ("wingHost"); host.isNotEmpty())
         connectConsole (host);
+
+    // The network remote, if it was on last time.
+    if (settings.getBoolValue ("remoteOn", false))
+        setRemoteOn (true, false);
 }
 
 MainComponent::~MainComponent()
@@ -136,6 +136,7 @@ MainComponent::~MainComponent()
     juce::MenuBarModel::setMacMainMenu (nullptr);
    #endif
     stopTimer();
+    remoteApi.reset();
     wingClient.disconnect();
     demoConsole.reset();
     rack.state.state.removeListener (this);
@@ -610,7 +611,7 @@ void MainComponent::askForUnlockPin (const juce::String& message)
     {
         if (safeThis == nullptr)
             return;
-        if (hashPin (pin.trim()) == safeThis->settings.getValue ("pinHash"))
+        if (remote::hashPin (pin.trim()) == safeThis->settings.getValue ("pinHash"))
             safeThis->setLocked (false);
         else
             safeThis->askForUnlockPin ("That PIN didn't match. Try again.");
@@ -634,7 +635,7 @@ void MainComponent::lockClicked()
         {
             if (safeThis == nullptr || pin.trim().isEmpty())
                 return;
-            safeThis->settings.setValue ("pinHash", hashPin (pin.trim()));
+            safeThis->settings.setValue ("pinHash", remote::hashPin (pin.trim()));
             safeThis->setLocked (true);
         });
         return;
@@ -762,6 +763,10 @@ juce::PopupMenu MainComponent::getMenuForIndex (int topLevelMenuIndex, const juc
     {
         menu.addItem (1, "Audio Settings...", ! locked);
         menu.addItem (2, "Connect to WING...", ! locked);
+        menu.addSeparator();
+        const bool remoteOn = remoteApi != nullptr && remoteApi->isRunning();
+        menu.addItem (3, "Remote control on the network", ! locked, remoteOn);
+        menu.addItem (4, "Remote address...", remoteOn);
     }
     else if (topLevelMenuIndex == 1)
         menu.addItem (1, "Scan and Manage Plugins...", ! locked);
@@ -778,6 +783,10 @@ void MainComponent::menuItemSelected (int menuItemID, int topLevelMenuIndex)
         showAudioSettings();
     else if (topLevelMenuIndex == 0 && menuItemID == 2 && ! locked)
         showConnectDialog();
+    else if (topLevelMenuIndex == 0 && menuItemID == 3 && ! locked)
+        setRemoteOn (remoteApi == nullptr || ! remoteApi->isRunning(), true);
+    else if (topLevelMenuIndex == 0 && menuItemID == 4)
+        showRemoteAddress();
     else if (topLevelMenuIndex == 1 && menuItemID == 1 && ! locked)
         showPluginScanner();
     else if (topLevelMenuIndex == 2)
@@ -787,6 +796,68 @@ void MainComponent::menuItemSelected (int menuItemID, int topLevelMenuIndex)
 }
 
 //==============================================================================
+void MainComponent::setRemoteOn (bool on, bool showAddress)
+{
+    settings.setValue ("remoteOn", on);
+    if (! on)
+    {
+        remoteApi.reset();
+        menuItemsChanged();
+        return;
+    }
+
+    if (remoteApi == nullptr)
+    {
+        remote::RemoteApi::Hooks hooks;
+        hooks.isLocked = [this] { return locked; };
+        hooks.setRecording = [this] (bool record)
+        {
+            if (record && ! rack.recorder.isRecording())
+            {
+                startRecording();
+            }
+            else if (! record && rack.recorder.isRecording())
+            {
+                rack.recorder.stop();
+                autoRecord.stoppedByHand();
+                updateRecordButton();
+                updateStatus();
+            }
+        };
+        remoteApi = std::make_unique<remote::RemoteApi> (rack, wingClient, settings, std::move (hooks));
+    }
+    if (! remoteApi->start (settings.getIntValue ("remotePort", remote::RemoteApi::defaultPort)))
+    {
+        remoteApi.reset();
+        settings.setValue ("remoteOn", false);
+        juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon, "Remote control",
+                                                "StreamRack couldn't open a network port for the remote.", "OK", this);
+    }
+    else if (showAddress)
+    {
+        showRemoteAddress();
+    }
+    menuItemsChanged();
+}
+
+void MainComponent::showRemoteAddress()
+{
+    if (remoteApi == nullptr || ! remoteApi->isRunning())
+        return;
+    auto addresses = remoteApi->getAddresses();
+    juce::String message;
+    message << "On an iPad or phone on the same network, open Safari or Chrome and go to:\n\n";
+    if (addresses.isEmpty())
+        message << "(this Mac has no network address right now)\n";
+    for (const auto& a : addresses)
+        message << "    " << a << "\n";
+    message << "\nAnyone on the network can watch and listen. Changes need the Lock PIN";
+    message << (settings.getValue ("pinHash").isEmpty() ? " (set one with Lock first)." : ".");
+    message << " While StreamRack is locked here, the remote can only watch and record.";
+    message << "\n\nTip: in Safari, Share > Add to Home Screen makes it an app icon.";
+    juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::InfoIcon, "Remote control", message, "OK", this);
+}
+
 void MainComponent::showAudioSettings()
 {
     auto* selector = new juce::AudioDeviceSelectorComponent (deviceManager, 0, maxInputs, 1, maxInputs,
